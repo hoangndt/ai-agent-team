@@ -21,6 +21,7 @@ Work must:
 - Avoid refactors outside ticket scope
 - Keep risk low unless ticket requires broader changes
 - If Figma design refs in prompt, inspect first, use to guide implementation and UI fidelity
+- Work turn-efficiently: batch independent tool calls in one turn, read each file once (offset/limit for partial reads), run the narrowest relevant test first and the full suite once after the last edit
 
 IMPLEMENTATION MINIMALITY:
 

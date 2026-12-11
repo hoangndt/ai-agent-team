@@ -179,5 +179,49 @@ class AgentRules(unittest.TestCase):
             self.assertIn(marker, t, marker)
 
 
+class DispatchAliasRules(unittest.TestCase):
+    ALIAS = "Read and execute .ai/runs/<TICKET>/current_prompt.md. " + DISPATCH_SHAPE
+    FALLBACK = "Read and execute <j.prompt_path>. " + DISPATCH_SHAPE
+
+    def test_start_ticket_dispatches_alias_with_guarded_fallback(self):
+        t = (ROOT / ".claude/commands/start-ticket.md").read_text()
+        self.assertIn(self.ALIAS, t)
+        self.assertIn("cmp -s .ai/runs/<TICKET>/current_prompt.md <j.prompt_path>", t)
+        self.assertIn(self.FALLBACK, t)
+        self.assertEqual(t.count("Read and execute <prompt_path>"), 0)
+        self.assertEqual(t.count("Read and execute <j.prompt_path>"), 1)
+        self.assertIn("never writes the alias or anything else under `.ai/runs/`", t)
+        self.assertIn("confirm completion from `status.json`", t)
+
+    def test_other_commands_hold_no_ticket_dispatch_string(self):
+        for name in ("autopilot-ticket", "create-ticket"):
+            t = (ROOT / f".claude/commands/{name}.md").read_text()
+            self.assertNotIn("Read and execute", t, name)
+            self.assertNotIn("current_prompt", t, name)
+
+    def test_start_epic_keeps_stage_path_dispatch(self):
+        t = (ROOT / ".claude/commands/start-epic.md").read_text()
+        self.assertIn("Read and execute <prompt_path>.", t)
+        self.assertNotIn("current_prompt", t)
+
+
+class EfficiencyBlockRules(unittest.TestCase):
+    def test_block_present_in_every_worker_agent(self):
+        for p in AGENTS:
+            t = body(p)
+            self.assertEqual(t.count("## Efficiency"), 1, p.name)
+            for marker in (
+                "Read the prompt file once",
+                "independent reads, searches and commands in a single turn",
+                "offset/limit",
+                "narrowest relevant test first and the full suite once after your last edit",
+            ):
+                self.assertIn(marker, t, f"{p.name}: {marker}")
+            block = t[t.index("## Efficiency"):t.index("## Final report rules")]
+            for banned in ("at most", "no more than", "maximum number"):
+                self.assertNotIn(banned, block)
+            self.assertFalse(re.search(r"\d", block), p.name)
+
+
 if __name__ == "__main__":
     unittest.main()

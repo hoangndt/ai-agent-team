@@ -1,12 +1,15 @@
 """Next-step routing for tickets and epics and named step dispatch."""
 
 import json
+import shutil
+import time
 from pathlib import Path
 from typing import Dict, Optional
 
 from .paths import (
     adr_distill_prompt_path, architect_fix_prompt_path, architect_prompt_path,
-    architect_review_prompt_path, architect_review_report_path, design_note_path,
+    architect_review_prompt_path, architect_review_report_path, current_prompt_path,
+    design_note_path,
     dev_fix_prompt_path, dev_prompt_path, distill_prompt_path, epic_analysis_path,
     epic_analysis_fix_prompt_path, epic_analysis_prompt_path,
     epic_analysis_review_prompt_path, epic_analysis_review_report_path,
@@ -424,7 +427,9 @@ def run_named_step(ticket: str, step: str) -> None:
         return
     if step not in mapping:
         raise ValueError(f"Unknown step: {step}")
+    started = time.time()
     mapping[step](ticket)
+    publish_current_prompt(ticket, step, started)
 
 
 _PREPARE_STEP_PROMPT: Dict[str, object] = {
@@ -437,6 +442,26 @@ _PREPARE_STEP_PROMPT: Dict[str, object] = {
     "qa-prepare": qa_prompt_path,
     "distill-prepare": distill_prompt_path,
 }
+
+
+def publish_current_prompt(ticket: str, step: str, not_before: float) -> None:
+    """Copy a freshly written ticket stage prompt to the constant per-ticket path.
+
+    A constant dispatch path keeps the first user message identical across
+    stages so the agent's cached prefix can be reused. Prompts that are
+    missing, empty or older than `not_before` are never published; the small
+    slack absorbs filesystem timestamp granularity.
+    """
+    if step not in _PREPARE_STEP_PROMPT:
+        return
+    prompt = _PREPARE_STEP_PROMPT[step](ticket)  # type: ignore[operator]
+    try:
+        stat = prompt.stat()
+    except OSError:
+        return
+    if stat.st_size == 0 or stat.st_mtime < not_before - 0.1:
+        return
+    shutil.copyfile(prompt, current_prompt_path(ticket))
 
 
 _PREPARE_TO_COMPLETE: Dict[str, str] = {

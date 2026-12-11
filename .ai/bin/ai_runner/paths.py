@@ -50,6 +50,10 @@ def input_file(ticket: str) -> Path:
     return input_dir(ticket) / "input.md"
 
 
+def current_prompt_path(ticket: str) -> Path:
+    return run_path(ticket) / "current_prompt.md"
+
+
 def architect_prompt_path(ticket: str) -> Path:
     return architect_dir(ticket) / "architect_prompt.md"
 
