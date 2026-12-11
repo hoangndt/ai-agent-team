@@ -189,5 +189,247 @@ class CostReportTests(unittest.TestCase):
             self.assertNotIn(banned, text, banned)
 
 
+def tool_turn(mid, u, *uses):
+    """Assistant record issuing tool_use blocks; each use is (id, name, input)."""
+    content = [{"type": "tool_use", "id": i, "name": n, "input": inp} for i, n, inp in uses]
+    return {"type": "assistant", "message": {"id": mid, "usage": u, "content": content}}
+
+
+def result_for(tid, text):
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": text}]}}
+
+
+def call(name, key, marked=False, cid=[0]):
+    cid[0] += 1
+    return {"id": f"c{cid[0]}", "name": name, "msg": "m", "key": key, "marked": marked}
+
+
+def bash(command, marked=False):
+    return call("Bash", {"command": command}, marked)
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_named_tools(self):
+        cases = {"Read": "read", "Grep": "search", "Glob": "search", "Edit": "edit", "Write": "edit",
+                 "MultiEdit": "edit", "NotebookEdit": "edit", "Agent": "agent", "Task": "agent",
+                 "SendMessage": "agent", "TaskStop": "agent", "SubagentHandback": "agent",
+                 "mcp__x__y": "mcp", "ToolSearch": "other", "Skill": "other"}
+        for name, expected in cases.items():
+            self.assertEqual(cost_report.classify_call(name, {}), expected, name)
+
+    def test_bash_classes(self):
+        cases = {
+            "grep -rn foo src": "bash_search", "rg foo": "bash_search", "find . -name x": "bash_search",
+            "ls -la": "bash_search", "cat a.py": "bash_read", "head -5 a": "bash_read",
+            "tail -f a": "bash_read", "sed -n '1,5p' a": "bash_read", "rtk read a.py": "bash_read",
+            "pytest -q": "bash_test", "python -m unittest discover": "bash_test",
+            "python3 -m pytest x": "bash_test", "npm test": "bash_test", "dotnet test": "bash_test",
+            "git status": "bash_git", "rtk git diff": "bash_git", "make build": "bash_other",
+            "sed -i s/a/b/ f": "bash_other", "cd /x && FOO=1 rtk proxy grep a b": "bash_search",
+            "cd x && git log | head -5": "bash_git", "cat f | grep a": "bash_search",
+            "python build.py | head": "bash_other", "grep -E \"a|b\" f": "bash_search",
+            "git diff && pytest": "bash_test",
+        }
+        for command, expected in cases.items():
+            self.assertEqual(cost_report.classify_call("Bash", {"command": command}), expected, command)
+
+    def test_garbled_input_never_raises(self):
+        self.assertEqual(cost_report.classify_call("Bash", {}), "bash_other")
+        self.assertEqual(cost_report.classify_call("Bash", {"command": 5}), "bash_other")
+        self.assertEqual(cost_report.classify_call("Bash", None), "bash_other")
+        self.assertEqual(cost_report.classify_call(None, {}), "other")
+        self.assertEqual(cost_report.classify_call("Weird", "x"), "other")
+
+
+class SignalTests(unittest.TestCase):
+    def sig(self, calls, usd=None):
+        return cost_report.detect_signals(calls, usd)
+
+    def test_truncation_marker_regex(self):
+        hit = ["x [full output: ~/rtk/tee/1.log]", "rows\n[+22 more]", "... +5 more", "(12 lines truncated)",
+               "[full diff: rtk git diff]", "[… earlier output omitted; full output: /tmp/x]"]
+        miss = ["_TRUNCATION_TAIL = '...'", "slug truncated to 80 chars", "OMITTED_LEVEL = 5",
+                "the design omitted a field", "truncate the table first"]
+        for text in hit:
+            self.assertTrue(cost_report.TRUNCATION_RE.search(text), text)
+        for text in miss:
+            self.assertFalse(cost_report.TRUNCATION_RE.search(text), text)
+
+    def test_marked_results_come_from_tool_use_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            write_jsonl(path, [
+                tool_turn("m1", usage(1, 0, 0), ("a", "Bash", {"command": "rtk grep x"})),
+                result_for("a", "hits\n[+3 more]"),
+                tool_turn("m2", usage(1, 0, 0), ("b", "Read", {"file_path": "f"})),
+                result_for("b", "def truncated_value(): pass"),
+                result_for("orphan", "[+9 more]"),
+                {"type": "user", "message": {"content": [{"type": "tool_result", "content": "[+1 more]"}]}},
+            ])
+            uses = cost_report.parse_transcript(path)["tool_uses"]
+        self.assertEqual([(u["id"], u["marked"]) for u in uses], [("a", True), ("b", False)])
+        self.assertEqual(self.sig(uses)["truncated_results"], 1)
+
+    def test_rtk_proxy_any_segment(self):
+        s = self.sig([bash("rtk proxy git diff"), bash("cd x && rtk proxy grep a b"), bash("rtk grep a"),
+                      bash("echo rtk proxy")])
+        self.assertEqual(s["rtk_proxy"], 2)
+
+    def test_rerun_same_narrower_and_different(self):
+        s = self.sig([bash("grep -rn foo src"), bash("grep -rn foo src")])
+        self.assertEqual((s["rerun_same"], s["rerun_narrower"]), (1, 0))
+        s = self.sig([bash("grep -rn foo src"), bash("grep -rn foo src/a | head -5")])
+        self.assertEqual((s["rerun_same"], s["rerun_narrower"]), (0, 1))
+        s = self.sig([bash("grep -rn foo src"), bash("grep -rn bar src")])
+        self.assertEqual((s["rerun_same"], s["rerun_narrower"]), (0, 0))
+        s = self.sig([call("Grep", {"pattern": "foo", "path": "a"}), call("Grep", {"pattern": "foo", "path": "a"}),
+                      call("Grep", {"pattern": "foo", "path": "a", "head_limit": 5})])
+        self.assertEqual((s["rerun_same"], s["rerun_narrower"]), (1, 1))
+
+    def test_rerun_window_and_unextractable_pattern(self):
+        filler = [call("Read", {"file_path": f"f{i}"}) for i in range(3)]
+        s = self.sig([bash("grep foo src")] + filler + [bash("grep foo src")])
+        self.assertEqual(s["rerun_same"], 0)
+        s = self.sig([bash("ls a"), bash("ls a -l")])
+        self.assertEqual((s["rerun_same"], s["rerun_narrower"]), (0, 0))
+        s = self.sig([bash("ls a"), bash("ls a")])
+        self.assertEqual(s["rerun_same"], 1)
+
+    def test_repeat_reads_and_edit_resets(self):
+        s = self.sig([call("Read", {"file_path": "a.py"}), call("Read", {"file_path": "a.py", "offset": 5}),
+                      bash("cat a.py"), bash("sed -n '1,9p' b.py"), bash("rtk read b.py")])
+        self.assertEqual(s["repeat_reads"], 3)
+        s = self.sig([call("Read", {"file_path": "a.py"}), call("Edit", {"file_path": "a.py"}),
+                      call("Read", {"file_path": "a.py"})])
+        self.assertEqual(s["repeat_reads"], 0)
+
+    def test_retry_after_truncation(self):
+        counted = self.sig([bash("rtk grep foo src", marked=True), bash("rtk proxy grep foo src")])
+        self.assertEqual(counted["retry_after_truncation"], 1)
+        far = [bash("rtk grep foo src", marked=True)] + [call("Read", {"file_path": f"f{i}"}) for i in range(3)]
+        unrelated = self.sig(far + [bash("rtk proxy git log")])
+        self.assertEqual((unrelated["rtk_proxy"], unrelated["retry_after_truncation"]), (1, 0))
+
+    def test_suspect_is_union_and_sums_usd(self):
+        first, second = bash("grep foo src", marked=True), bash("rtk proxy grep foo src")
+        s = self.sig([first, second], {first["id"]: 1.0, second["id"]: 0.25})
+        self.assertEqual((s["rtk_proxy"], s["rerun_same"], s["suspect_calls"]), (1, 1, 1))
+        self.assertEqual(s["suspect_usd"], 0.25)
+
+
+class ToolBreakdownTests(unittest.TestCase):
+    setUp = CostReportTests.setUp
+    report = CostReportTests.report
+    run_cli = CostReportTests.run_cli
+    make_basic = CostReportTests.make_basic
+
+    def make_tools(self):
+        write_jsonl(self.session, [
+            user("go"),
+            tool_turn("o1", usage(10, 0, 0), ("o1a", "Bash", {"command": "git status"})),
+            {"type": "cost-state", "totalCostUSD": 1.0, "modelUsage": {}},
+        ])
+        write_jsonl(self.subdir / "agent-a.jsonl", [
+            user("Read and execute .ai/runs/T/dev/dev_prompt.md"),
+            tool_turn("m1", usage(100, 0, 0), ("t1", "Read", {"file_path": "a"}), ("t2", "Grep", {"pattern": "x"}),
+                      ("t3", "Edit", {"file_path": "a"}), ("t4", "Bash", {"command": "pytest -q"})),
+            result_for("t4", "ok"),
+            tool_turn("m1", usage(100, 0, 0), ("t1", "Read", {"file_path": "a"})),
+            assistant("m2", usage(50, 0, 0)),
+            tool_turn("m3", usage(20, 0, 0), ("t5", "mcp__srv__tool", {})),
+        ])
+
+    def test_split_equal_per_turn_and_reconciles(self):
+        self.make_tools()
+        agent = self.report()["sessions"][0]["agents"][0]
+        tools = agent["tools"]
+        def turn_usd(out):
+            return cost_report.estimate_usd(cost_report.usage_counts(usage(out, 0, 0)), cost_report.DEFAULT_RATES)
+
+        self.assertEqual({t: e["calls"] for t, e in tools.items() if e["calls"]},
+                         {"read": 1, "search": 1, "edit": 1, "bash_test": 1, "mcp": 1})
+        self.assertAlmostEqual(tools["read"]["usd"], turn_usd(100) / 4, places=6)
+        self.assertAlmostEqual(tools["mcp"]["usd"], turn_usd(20), places=6)
+        self.assertAlmostEqual(tools["no_tool"]["usd"], turn_usd(50), places=6)
+        self.assertEqual(agent["tool_calls"], 5)
+        self.assertAlmostEqual(sum(e["usd"] for e in tools.values()), agent["est_usd"], places=3)
+
+    def test_breakdown_shares_ratios_and_orchestrator(self):
+        self.make_tools()
+        rep = self.report()
+        self.assertEqual([r["stage"] for r in rep["stages"]], ["dev_prompt"])
+        rows = {r["stage"]: r for r in rep["tool_breakdown"]}
+        self.assertEqual(set(rows), {"dev_prompt", "orchestrator"})
+        dev = rows["dev_prompt"]
+        self.assertEqual(dev["calls"], 5)
+        self.assertAlmostEqual(sum(t["call_share"] for t in dev["types"].values()), 1.0, places=2)
+        self.assertAlmostEqual(sum(t["cost_share"] for t in dev["types"].values()), 1.0, places=2)
+        self.assertEqual(dev["explore_share"], 0.4)
+        self.assertEqual(dev["edit_share"], 0.2)
+        self.assertEqual(dev["test_share"], 0.2)
+        self.assertEqual(dev["explore_to_edit"], 2.0)
+        orch = rows["orchestrator"]
+        self.assertEqual((orch["types"]["bash_git"]["calls"], orch["explore_to_edit"]), (1, None))
+        sess = rep["sessions"][0]
+        self.assertEqual(sess["main"]["tools"]["bash_git"]["calls"], 1)
+
+    def test_signals_in_report_and_text(self):
+        write_jsonl(self.session, [user("go")])
+        write_jsonl(self.subdir / "agent-a.jsonl", [
+            user("Read and execute .ai/runs/T/dev/dev_prompt.md"),
+            tool_turn("m1", usage(10, 0, 0), ("a", "Bash", {"command": "rtk grep foo"})),
+            result_for("a", "[+4 more]"),
+            tool_turn("m2", usage(10, 0, 0), ("b", "Bash", {"command": "rtk proxy grep foo"})),
+        ])
+        rep = self.report()
+        row = rep["rtk_signals"][0]
+        self.assertEqual((row["truncated_results"], row["retry_after_truncation"], row["rtk_proxy"],
+                          row["rerun_same"], row["suspect_calls"]), (1, 1, 1, 1, 1))
+        self.assertEqual(row["suspect_call_share"], 0.5)
+        self.assertEqual(row["suspect_cost_share"], 0.5)
+        text = cost_report.render_text(rep)
+        self.assertIn("Tool mix per stage", text)
+        self.assertIn("rtk truncation / retry signals (heuristic", text)
+        self.assertLess(text.index("Per stage (all sessions)"), text.index("Tool mix per stage"))
+
+    def test_zero_tool_calls_and_empty_transcripts(self):
+        write_jsonl(self.session, [user("go")])
+        write_jsonl(self.subdir / "agent-a.jsonl", [user("x"), assistant("m", usage(5, 0, 0))])
+        (self.subdir / "agent-b.jsonl").write_text("")
+        rep = self.report()
+        for row in rep["tool_breakdown"]:
+            self.assertEqual(row["explore_share"], 0)
+            self.assertIsNone(row["explore_to_edit"])
+        text = cost_report.render_text(rep)
+        self.assertIn("n/a", text)
+
+    def test_backward_compatible_keys(self):
+        self.make_basic()
+        rep = self.report()
+        sess = rep["sessions"][0]
+        old_agent = {"agent": "agent-a", "stage": "architect_prompt", "calls": 2, "tool_calls": 1,
+                     "tool_calls_per_message": 0.5,
+                     "tokens": {"input": 2, "output": 500, "cache_write": 24100, "cache_read": 60000},
+                     "est_usd": 0.1, "first_call_cache_read": 18000, "first_call_cache_write": 24000}
+        agent = {k: v for k, v in sess["agents"][0].items() if k not in ("tools", "signals")}
+        self.assertEqual(agent, dict(old_agent, est_usd=agent["est_usd"]))
+        self.assertEqual(set(sess), {"session", "total_cost_usd", "main", "subagents", "agents"})
+        self.assertEqual({k for k in sess["main"] if k not in ("tools", "signals")}, {"calls", "tokens", "est_usd"})
+        self.assertEqual(set(rep), {"rates_usd_per_mtok", "sessions", "stages", "tool_breakdown", "rtk_signals"})
+        self.assertEqual({r["stage"] for r in rep["stages"]}, {"architect_prompt", "dev_prompt"})
+
+    def test_cli_json_and_rates(self):
+        self.make_tools()
+        base = json.loads(self.run_cli("--projects-dir", str(self.proj), "--json").stdout)
+        dbl = json.loads(self.run_cli("--projects-dir", str(self.proj), "--json", "--rates", '{"output": 30}').stdout)
+        b = {r["stage"]: r for r in base["tool_breakdown"]}["dev_prompt"]["usd"]
+        d = {r["stage"]: r for r in dbl["tool_breakdown"]}["dev_prompt"]["usd"]
+        self.assertAlmostEqual(d, b * 2, places=3)
+        r = self.run_cli("--projects-dir", str(self.proj))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Explore vs edit vs test", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

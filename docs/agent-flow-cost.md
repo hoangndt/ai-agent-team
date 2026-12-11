@@ -84,11 +84,78 @@ python .ai/bin/cost_report.py --session <session-id-prefix> --json
 python .ai/bin/cost_report.py --rates '{"output": 15, "cache_write": 3.75, "cache_read": 0.3}'
 ```
 
-Without `--projects-dir` the tool derives the directory from `$CLAUDE_CONFIG_DIR` (default `~/.claude`) and the current directory. It reads transcripts only and never writes. Per stage it reports agents, calls and USD per agent, share, and tokens by class; per agent it reports the first-call `cache_read` and `cache_creation` counters and tool calls per assistant message. Stage labels come from the prompt file named in the first message, else from the role header of the first file the agent read (so alias dispatches are still labelled), else from the sub-agent description.
+Without `--projects-dir` the tool derives the directory from `$CLAUDE_CONFIG_DIR` (default `~/.claude`) and the current directory. It reads transcripts only and never writes. Per stage it reports agents, calls and USD per agent, share, and tokens by class (the tool-type and rtk-signal tables are described in their own section below); per agent it reports the first-call `cache_read` and `cache_creation` counters and tool calls per assistant message. Stage labels come from the prompt file named in the first message, else from the role header of the first file the agent read (so alias dispatches are still labelled), else from the sub-agent description.
 
 ### Verify A2
 
 Run a full ticket after the change and compare the per-agent first-call `cache_creation` column. For stages whose predecessor left the tracked working tree unchanged and that use the same model, it should fall from about 24-26k tokens to a few thousand or less. Expected misses, not failures: the first stage of a ticket (cold cache); the first stage after a tracked-file change (first review after dev, anything after a dev-fix or commit); stages whose model differs from the cached predecessor; dispatches with appended resume or `Operator answered:` text; guard fallbacks. If clean-tree stages still show about 24-26k creation, record A2 as ineffective here and revert it.
+
+## Tool-type breakdown and rtk retry signals
+
+`cost_report.py` also classifies every tool call, attributes cost to the turns that issued them, and flags suspected rtk truncation and workaround patterns. Purpose: show where turns go (exploration versus editing versus testing) before deciding on a code graph, a files-to-touch map or other changes that would cut turn counts. All figures are estimates at the fitted rates and the signals are heuristics.
+
+### How to read the new sections
+
+Both sections are appended after the existing output (and in `--json` as the new top-level keys `tool_breakdown` and `rtk_signals`, plus per-agent and per-session `main` keys `tools` and `signals`). Existing keys and lines are unchanged. Main-session transcripts appear as the pseudo-stage `orchestrator` in these tables only; the `stages` table still excludes it.
+
+- **Tool mix per stage**: per stage and tool type, calls, share of the stage's calls, estimated USD of the turns that issued them, and share of that cost. `no_tool` rows are turns without a tool call (cost only).
+- **Explore vs edit vs test**: `expl` = read + search + bash_search + bash_read, `edit` = edit, `test` = bash_test, each as share of calls (`expl%`) and of cost (`expl$%`); `expl/edit` = explore calls divided by edit calls (`n/a` and `null` in JSON when a stage has no edit call).
+- **rtk truncation / retry signals**: per stage, counts of the heuristic signals below, `susp` (suspect calls, union), `susp%` (share of the stage's calls) and `cost%` (share of the stage's attributed cost).
+
+Type vocabulary (`TOOL_TYPES`): `read` (Read), `search` (Grep, Glob), `edit` (Edit, Write, MultiEdit, NotebookEdit), `agent` (Agent, Task, SendMessage, TaskStop, SubagentHandback), `mcp` (`mcp__*`), `other` (anything else, e.g. ToolSearch, Skill, WebFetch), and for Bash `bash_test`, `bash_git`, `bash_search`, `bash_read`, `bash_other`. A Bash command is split on `&&`, `||`, `;`, `|` and newlines (outside quotes); `cd` segments, leading `VAR=x` assignments and an `rtk` / `rtk proxy` prefix are ignored, and a `head`/`tail`/`wc`/`sed -n` that only filters a pipe is ignored. The command takes the first matching class in priority test > git > search (`grep egrep rg ag find fd ls tree`) > read (`cat head tail sed -n read wc bat`) > other. Test commands: pytest, unittest, jest, vitest, mocha, phpunit, tox, `npm|yarn|pnpm test`, `go|cargo|dotnet|make test`.
+
+### Cost attribution
+
+Each assistant turn (deduplicated by message id, last usage wins) is priced with the fitted rates and split equally over the distinct tool calls it issued. This is an approximation: the tool chosen does not drive the cost of the turn, which is mostly the re-read context. Per transcript the attributed total equals the existing `est_usd`, so shares reconcile with the other tables.
+
+### Heuristics (all "suspected", never proven)
+
+Each flag marks the extra call, the one that costs the additional turn. Windows are the constant `RETRY_WINDOW` = 3 calls. Pattern comparison is textual; the tool does not parse shell beyond the splitting above.
+
+| Signal | Definition | Known limits |
+|---|---|---|
+| `truncated_results` | Calls whose result matches `TRUNCATION_RE` (anchored markers below) | Result text is only scanned, not retained; markers from other tools (pytest, Claude Code) count too |
+| `rtk_proxy` | Bash command with any segment starting `rtk proxy` | Counts intentional uses as well as workarounds |
+| `rerun_same` | Search call (Bash search, Grep, or Glob; same family) identical to one of the previous 3 calls after normalizing `rtk` prefixes | Without an extractable pattern only exact duplicates count |
+| `rerun_narrower` | Same family and same extracted pattern as one of the previous 3 calls, but different path, flags, limit or added filter | "Narrower" also includes widened or merely changed variants |
+| `repeat_reads` | Second and later read of a file (Read tool or `cat`/`head`/`tail`/`sed -n`/`rtk read`/`bat` on one path) in the same transcript, any range; a read after an Edit/Write of that path does not count | Paths are compared as strings (relative versus absolute differ); can include legitimate re-checks after a context change; dominates the suspect count in the sample |
+| `retry_after_truncation` | Flagged retry call (rerun, repeat read or rtk proxy) with a truncation-marked call within the previous 3 calls | The marked call need not be the one retried |
+| `suspect_calls` / `suspect_usd` | Union of `rtk_proxy`, `rerun_*` and `repeat_reads` calls (each call once) and their attributed USD | Upper-bound style indicator, not a waste measurement |
+
+Truncation markers (`TRUNCATION_RE`, case-insensitive, anchored on purpose): `[full output:`, `[+N more]`, `... +N more|lines`, `(output|results|lines) [was|were|is|are] truncated`, `[full diff:`, `[N lines omitted]` and `output omitted`. Observed in the local transcripts: rtk `[+N more]` (13 results), rtk `[full diff: rtk git diff ...]` (6, always together with an `(N lines truncated)` or `(more changes truncated)` line), rtk `[full output: ~/Library/Application Support/rtk/tee/...]` (1), pytest `Full output truncated (N lines hidden)` (2, not rtk, kept because it also hides output), Claude Code `[... earlier output omitted; full output: /private/tmp/...]` (1). Seen in results but deliberately excluded: bare "truncated"/"omitted" in source text (`_TRUNCATION_TAIL`, `OMITTED_LEVEL`, "the design omitted a field") and `truncated to N chars` (all three hits were source or spec text). Bare-word matching would have given 30 hits against 23 anchored ones. If rtk changes its marker format, edit the constant at the top of the script.
+
+### Measured on local transcripts
+
+Sample: mi-portal 20 sessions with 81 sub-agents (58 labelled ticket-workflow stages, including 8 dev and 8 architect agents; the rest are ad hoc agents), and youtube-highlight-workflow 1 session with 8 sub-agents (1 dev, 2 architect; no `cost-state`). 2,482 tool results scanned. Small sample, one operator, one rtk version; the numbers will move with the local session set and are not reproducible in CI.
+
+| Dataset and stage | Calls | Explore | Edit | Test | Explore/edit |
+|---|---|---|---|---|---|
+| mi-portal dev | 394 | 50.8% | 4.8% | 4.1% | 10.5 |
+| mi-portal architect | 392 | 60.5% | 9.4% | 0.0% | 6.4 |
+| mi-portal orchestrator | 709 | 18.9% | 2.8% | 1.0% | 6.7 |
+| youtube dev | 56 | 64.3% | 1.8% | 16.1% | 36.0 |
+| youtube architect | 36 | 77.8% | 11.1% | 0.0% | 7.0 |
+
+Explore is 51-78% of dev and architect calls and 53-66% of their estimated cost, against 2-11% edit (5-30% by cost on the small youtube sample). Within explore, `bash_search` is the largest bucket for mi-portal dev (26% of calls) and architect (41%), `bash_read` and `read` follow.
+
+| Signal (ticket-workflow stages only) | mi-portal (1,271 calls, ~47 USD) | youtube (137 calls, ~4.8 USD) |
+|---|---|---|
+| Truncated results | 12 | 4 |
+| Retry after truncation | 3 | 2 |
+| `rtk proxy` calls | 1 | 1 |
+| `rerun_same` / `rerun_narrower` | 12 / 23 | 1 / 0 |
+| `repeat_reads` | 64 | 11 |
+| Suspect calls (share of calls) | 100 (7.9%) | 13 (9.5%) |
+| Suspect cost (share of cost) | ~5.6 USD (11.9%) | ~0.7 USD (14.3%) |
+
+Reading: the rtk hypothesis (truncation forces retries and workarounds) is weakly supported at best. Truncated results are under 1% of results, only 5 retry calls followed one within 3 calls, and `rtk proxy` is used once per dataset in ticket stages (11 more in mi-portal orchestrator sessions). Most suspect calls are repeated reads (64 of 100 and 11 of 13), which truncation does not explain and which may be legitimate re-checks. The clearer signal is exploration volume itself: a 6-10 explore-to-edit ratio in dev and architect agents, mostly search and reads. That is circumstantial support for a files-to-touch map or code graph, but this data does not show how many of those calls such a map would remove. Caveats: heuristics on short windows, equal cost split per turn, fitted rates, a single operator's sessions, and the youtube sample is a single ticket.
+
+Re-measure:
+
+```bash
+python .ai/bin/cost_report.py --projects-dir ~/.claude/projects/<cwd-with-slashes-as-dashes> | sed -n '/Tool mix/,$p'
+python .ai/bin/cost_report.py --projects-dir <dir> --json | python -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d["rtk_signals"], indent=1))'
+```
 
 ## Data gaps
 
