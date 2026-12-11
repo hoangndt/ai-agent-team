@@ -230,9 +230,24 @@ class ClassifyTests(unittest.TestCase):
             "cd x && git log | head -5": "bash_git", "cat f | grep a": "bash_search",
             "python build.py | head": "bash_other", "grep -E \"a|b\" f": "bash_search",
             "git diff && pytest": "bash_test",
+            "uv run pytest -q": "bash_test", "poetry run pytest": "bash_test", "npx vitest run": "bash_test",
+            "npx jest": "bash_test", "python -B -m unittest x": "bash_test",
         }
         for command, expected in cases.items():
             self.assertEqual(cost_report.classify_call("Bash", {"command": command}), expected, command)
+
+    def test_shell_writes_are_not_reads(self):
+        cases = {
+            "cat > a.py <<'EOF'\nimport x\nEOF": "bash_other",
+            "cat <<EOF > f\nbody\nEOF": "bash_other",
+            "cat a > b": "bash_other", "head -5 f >> out": "bash_other", "sed -n 1,5p f > g": "bash_other",
+            "cat <<'EOF'\ngit status\nEOF": "bash_other",
+            "cat > f <<'EOF'\nrm -rf x; grep a b\nEOF\ngit status": "bash_git",
+            "cat a 2>/dev/null": "bash_read", "cat a 2>&1": "bash_read", "cat a <<< hi": "bash_read",
+            "echo \"a<<b\" && cat f": "bash_read",
+        }
+        for command, expected in cases.items():
+            self.assertEqual(cost_report.classify_bash(command), expected, command)
 
     def test_garbled_input_never_raises(self):
         self.assertEqual(cost_report.classify_call("Bash", {}), "bash_other")
@@ -303,6 +318,13 @@ class SignalTests(unittest.TestCase):
         s = self.sig([call("Read", {"file_path": "a.py"}), call("Edit", {"file_path": "a.py"}),
                       call("Read", {"file_path": "a.py"})])
         self.assertEqual(s["repeat_reads"], 0)
+
+    def test_repeated_shell_writes_are_not_repeat_reads(self):
+        s = self.sig([bash("cat > a.py <<'EOF'\nx\nEOF"), bash("cat > a.py <<'EOF'\ny\nEOF"),
+                      bash("cat a.py > b.py"), bash("cat a.py > b.py")])
+        self.assertEqual(s["repeat_reads"], 0)
+        s = self.sig([bash("cat a.py"), bash("cat a.py 2>/dev/null")])
+        self.assertEqual(s["repeat_reads"], 1)
 
     def test_retry_after_truncation(self):
         counted = self.sig([bash("rtk grep foo src", marked=True), bash("rtk proxy grep foo src")])

@@ -74,7 +74,7 @@ Expected combined effect of the applied items is about 5-10% of ticket cost. No 
 
 ### Applied: how A2 works
 
-The runner copies each ticket stage prompt to `.ai/runs/<TICKET>/current_prompt.md` right after a successful `*-prepare` (both the CLI subcommands and `next --run`). `/start-ticket` (and therefore `/autopilot-ticket`) dispatches `Read and execute .ai/runs/<TICKET>/current_prompt.md. ...`, so the first message is identical across stages. A read-only `cmp -s` guard against the stage prompt falls back to the stage path when the alias is absent or different. Epics are not covered: their tracked files change at every stage, so the git-status snapshot differs and a constant text cannot hit.
+The runner copies each ticket stage prompt to `.ai/runs/<TICKET>/current_prompt.md` right after a successful `*-prepare` (both the CLI subcommands and `next --run`). `/start-ticket` (and therefore `/autopilot-ticket`) dispatches `Read and execute .ai/runs/<TICKET>/current_prompt.md. ...`, so the first message is identical across stages. A read-only `cmp -s` guard against the stage prompt falls back to the stage path when the alias is absent or different. The alias is only for new agents: a resumed agent (SendMessage for dev-fix, architect-fix or an operator-answer re-dispatch) is sent the stage prompt path plus an explicit "this prompt file changed, re-read it" sentence, because an unchanged alias path makes the agent assume the content is unchanged and skip the re-read. Epics are not covered: their tracked files change at every stage, so the git-status snapshot differs and a constant text cannot hit.
 
 ## How to re-measure
 
@@ -102,7 +102,7 @@ Both sections are appended after the existing output (and in `--json` as the new
 - **Explore vs edit vs test**: `expl` = read + search + bash_search + bash_read, `edit` = edit, `test` = bash_test, each as share of calls (`expl%`) and of cost (`expl$%`); `expl/edit` = explore calls divided by edit calls (`n/a` and `null` in JSON when a stage has no edit call).
 - **rtk truncation / retry signals**: per stage, counts of the heuristic signals below, `susp` (suspect calls, union), `susp%` (share of the stage's calls) and `cost%` (share of the stage's attributed cost).
 
-Type vocabulary (`TOOL_TYPES`): `read` (Read), `search` (Grep, Glob), `edit` (Edit, Write, MultiEdit, NotebookEdit), `agent` (Agent, Task, SendMessage, TaskStop, SubagentHandback), `mcp` (`mcp__*`), `other` (anything else, e.g. ToolSearch, Skill, WebFetch), and for Bash `bash_test`, `bash_git`, `bash_search`, `bash_read`, `bash_other`. A Bash command is split on `&&`, `||`, `;`, `|` and newlines (outside quotes); `cd` segments, leading `VAR=x` assignments and an `rtk` / `rtk proxy` prefix are ignored, and a `head`/`tail`/`wc`/`sed -n` that only filters a pipe is ignored. The command takes the first matching class in priority test > git > search (`grep egrep rg ag find fd ls tree`) > read (`cat head tail sed -n read wc bat`) > other. Test commands: pytest, unittest, jest, vitest, mocha, phpunit, tox, `npm|yarn|pnpm test`, `go|cargo|dotnet|make test`.
+Type vocabulary (`TOOL_TYPES`): `read` (Read), `search` (Grep, Glob), `edit` (Edit, Write, MultiEdit, NotebookEdit), `agent` (Agent, Task, SendMessage, TaskStop, SubagentHandback), `mcp` (`mcp__*`), `other` (anything else, e.g. ToolSearch, Skill, WebFetch), and for Bash `bash_test`, `bash_git`, `bash_search`, `bash_read`, `bash_other`. A Bash command is split on `&&`, `||`, `;`, `|` and newlines (outside quotes, heredoc bodies skipped); `cd` segments, leading `VAR=x` assignments, an `rtk` / `rtk proxy` prefix and launchers (`uv run`, `poetry run`, `pipenv run`, `pnpm exec`, `npx`, `bunx`) are ignored, and a `head`/`tail`/`wc`/`sed -n` that only filters a pipe is ignored. The command takes the first matching class in priority test > git > search (`grep egrep rg ag find fd ls tree`) > read (`cat head tail sed -n read wc bat`) > other. A `cat`/`head`/`tail`/`sed -n`/`read`/`bat`/`wc` segment that redirects output to a file (`>`/`>>`, other than `/dev/null` or `2>&1`) or feeds a heredoc is a shell write and is classified `bash_other`, not `bash_read`; shell writes are therefore not counted as edits (the `edit` type is only the Edit/Write/MultiEdit/NotebookEdit tools), so edit work done through `cat > file <<EOF` or `sed -i` is under-counted in the edit share. Test commands: pytest, unittest (also `python -m pytest|unittest` with extra python flags), jest, vitest, mocha, phpunit, tox, `npm|yarn|pnpm test`, `go|cargo|dotnet|make test`, optionally behind the launchers above. Not recognized (classified `bash_other`, so `test_share` can be under-counted): other wrappers or launcher flags with values (`uv run --with x pytest`), `rtk test`, `./gradlew test`, `bundle exec rspec`, project scripts.
 
 ### Cost attribution
 
@@ -118,7 +118,7 @@ Each flag marks the extra call, the one that costs the additional turn. Windows 
 | `rtk_proxy` | Bash command with any segment starting `rtk proxy` | Counts intentional uses as well as workarounds |
 | `rerun_same` | Search call (Bash search, Grep, or Glob; same family) identical to one of the previous 3 calls after normalizing `rtk` prefixes | Without an extractable pattern only exact duplicates count |
 | `rerun_narrower` | Same family and same extracted pattern as one of the previous 3 calls, but different path, flags, limit or added filter | "Narrower" also includes widened or merely changed variants |
-| `repeat_reads` | Second and later read of a file (Read tool or `cat`/`head`/`tail`/`sed -n`/`rtk read`/`bat` on one path) in the same transcript, any range; a read after an Edit/Write of that path does not count | Paths are compared as strings (relative versus absolute differ); can include legitimate re-checks after a context change; dominates the suspect count in the sample |
+| `repeat_reads` | Second and later read of a file (Read tool or `cat`/`head`/`tail`/`sed -n`/`rtk read`/`bat` on one path) in the same transcript, any range; a read after an Edit/Write of that path does not count | Paths are compared as strings (relative versus absolute differ); redirects and heredocs are only recognized in simple forms, so an unusual shell write can still look like a read; can include legitimate re-checks after a context change; dominates the suspect count in the sample |
 | `retry_after_truncation` | Flagged retry call (rerun, repeat read or rtk proxy) with a truncation-marked call within the previous 3 calls | The marked call need not be the one retried |
 | `suspect_calls` / `suspect_usd` | Union of `rtk_proxy`, `rerun_*` and `repeat_reads` calls (each call once) and their attributed USD | Upper-bound style indicator, not a waste measurement |
 
@@ -130,25 +130,25 @@ Sample: mi-portal 20 sessions with 81 sub-agents (58 labelled ticket-workflow st
 
 | Dataset and stage | Calls | Explore | Edit | Test | Explore/edit |
 |---|---|---|---|---|---|
-| mi-portal dev | 394 | 50.8% | 4.8% | 4.1% | 10.5 |
-| mi-portal architect | 392 | 60.5% | 9.4% | 0.0% | 6.4 |
-| mi-portal orchestrator | 709 | 18.9% | 2.8% | 1.0% | 6.7 |
-| youtube dev | 56 | 64.3% | 1.8% | 16.1% | 36.0 |
+| mi-portal dev | 394 | 46.4% | 4.8% | 4.1% | 9.6 |
+| mi-portal architect | 392 | 59.7% | 9.4% | 0.0% | 6.3 |
+| mi-portal orchestrator | 709 | 16.8% | 2.8% | 1.0% | 6.0 |
+| youtube dev | 56 | 48.2% | 1.8% | 16.1% | 27.0 |
 | youtube architect | 36 | 77.8% | 11.1% | 0.0% | 7.0 |
 
-Explore is 51-78% of dev and architect calls and 53-66% of their estimated cost, against 2-11% edit (5-30% by cost on the small youtube sample). Within explore, `bash_search` is the largest bucket for mi-portal dev (26% of calls) and architect (41%), `bash_read` and `read` follow.
+Explore is 46-78% of dev and architect calls and 34-58% of their estimated cost, against 2-11% edit (5-30% by cost). Within explore, `bash_search` is the largest bucket for mi-portal dev (27% of calls) and architect (41%); `read` (8-10%) and `bash_read` (9-11%) follow. Shell file writes (`cat > f <<EOF`, `cat a > b`) are `bash_other`, which is 17% of mi-portal dev calls, so edit work done through the shell is not in the edit share. An earlier version counted those writes as reads and overstated mi-portal dev explore (51%), `repeat_reads` (64) and the suspect share (7.9%).
 
 | Signal (ticket-workflow stages only) | mi-portal (1,271 calls, ~47 USD) | youtube (137 calls, ~4.8 USD) |
 |---|---|---|
 | Truncated results | 12 | 4 |
-| Retry after truncation | 3 | 2 |
+| Retry after truncation | 3 | 1 |
 | `rtk proxy` calls | 1 | 1 |
 | `rerun_same` / `rerun_narrower` | 12 / 23 | 1 / 0 |
-| `repeat_reads` | 64 | 11 |
-| Suspect calls (share of calls) | 100 (7.9%) | 13 (9.5%) |
-| Suspect cost (share of cost) | ~5.6 USD (11.9%) | ~0.7 USD (14.3%) |
+| `repeat_reads` | 48 | 3 |
+| Suspect calls (share of calls) | 84 (6.6%) | 5 (3.6%) |
+| Suspect cost (share of cost) | ~4.0 USD (8.5%) | ~0.06 USD (1.3%) |
 
-Reading: the rtk hypothesis (truncation forces retries and workarounds) is weakly supported at best. Truncated results are under 1% of results, only 5 retry calls followed one within 3 calls, and `rtk proxy` is used once per dataset in ticket stages (11 more in mi-portal orchestrator sessions). Most suspect calls are repeated reads (64 of 100 and 11 of 13), which truncation does not explain and which may be legitimate re-checks. The clearer signal is exploration volume itself: a 6-10 explore-to-edit ratio in dev and architect agents, mostly search and reads. That is circumstantial support for a files-to-touch map or code graph, but this data does not show how many of those calls such a map would remove. Caveats: heuristics on short windows, equal cost split per turn, fitted rates, a single operator's sessions, and the youtube sample is a single ticket.
+Reading: the rtk hypothesis (truncation forces retries and workarounds) is weakly supported at best. Truncated results are under 1% of results, only 4 retry calls followed one within 3 calls, and `rtk proxy` is used once per dataset in ticket stages (11 more in mi-portal orchestrator sessions). Most suspect calls are repeated reads (48 of 84 and 3 of 5), which truncation does not explain and which may be legitimate re-checks. The clearer signal is exploration volume itself: a 6-27 explore-to-edit ratio in dev and architect agents (6-10 in mi-portal), mostly search and reads. That is circumstantial support for a files-to-touch map or code graph, but this data does not show how many of those calls such a map would remove. Caveats: heuristics on short windows, equal cost split per turn, fitted rates, a single operator's sessions, and the youtube sample is a single ticket.
 
 Re-measure:
 

@@ -182,6 +182,8 @@ class AgentRules(unittest.TestCase):
 class DispatchAliasRules(unittest.TestCase):
     ALIAS = "Read and execute .ai/runs/<TICKET>/current_prompt.md. " + DISPATCH_SHAPE
     FALLBACK = "Read and execute <j.prompt_path>. " + DISPATCH_SHAPE
+    RESUME = ("Read and execute <j.prompt_path>. This prompt file changed since you last read it; "
+              "re-read it in full before acting. " + DISPATCH_SHAPE)
 
     def test_start_ticket_dispatches_alias_with_guarded_fallback(self):
         t = (ROOT / ".claude/commands/start-ticket.md").read_text()
@@ -189,9 +191,18 @@ class DispatchAliasRules(unittest.TestCase):
         self.assertIn("cmp -s .ai/runs/<TICKET>/current_prompt.md <j.prompt_path>", t)
         self.assertIn(self.FALLBACK, t)
         self.assertEqual(t.count("Read and execute <prompt_path>"), 0)
-        self.assertEqual(t.count("Read and execute <j.prompt_path>"), 1)
+        self.assertEqual(t.count(self.FALLBACK), 1)
+        self.assertEqual(t.count("Read and execute <j.prompt_path>"), 2)
         self.assertIn("never writes the alias or anything else under `.ai/runs/`", t)
         self.assertIn("confirm completion from `status.json`", t)
+
+    def test_resumed_agents_use_stage_path_not_alias(self):
+        t = (ROOT / ".claude/commands/start-ticket.md").read_text()
+        self.assertIn(self.RESUME, t)
+        self.assertIn("NEVER use the alias", t)
+        self.assertIn("The alias is for NEW agents", t)
+        self.assertIn("stage-path resume dispatch", t)
+        self.assertEqual(t.count("Read and execute .ai/runs/<TICKET>/current_prompt.md"), 1)
 
     def test_other_commands_hold_no_ticket_dispatch_string(self):
         for name in ("autopilot-ticket", "create-ticket"):

@@ -210,12 +210,19 @@ def parse_transcript(path):
     }
 
 
+REDIRECT_WORD_RE = re.compile(r"^\d*[<>&]")
+HEREDOC_RE = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+WRAPPER_PREFIXES = (("uv", "run"), ("poetry", "run"), ("pipenv", "run"), ("pnpm", "exec"), ("npx",), ("bunx",))
+WRAPPER_FLAGS = {"-y", "--yes", "--no-install", "--frozen", "--no-sync", "-q", "--quiet"}
+
+
 def _split_command(command):
     """Split a shell command on && || ; | and newlines outside quotes.
 
-    Returns (segment, after_pipe) pairs; after_pipe is True for a pipeline stage that is not the first.
+    Heredoc bodies are skipped, not split. Returns (segment, after_pipe) pairs; after_pipe is True
+    for a pipeline stage that is not the first.
     """
-    segs, buf, quote, after_pipe = [], [], None, False
+    segs, buf, quote, after_pipe, pending = [], [], None, False, []
     i, n = 0, len(command)
     while i < n:
         ch = command[i]
@@ -233,12 +240,23 @@ def _split_command(command):
             buf.append(ch)
             i += 1
             buf.append(command[i])
+        elif command.startswith("<<", i) and not command.startswith("<<<", i):
+            m = HEREDOC_RE.match(command, i)
+            if m:
+                pending.append(m.group(3))
+                buf.append(m.group(0))
+                i = m.end() - 1
+            else:
+                buf.append(ch)
         elif ch in ";|&\n" and (ch != "&" or command[i:i + 2] == "&&"):
             double = command[i:i + 2] in ("&&", "||")
             segs.append(("".join(buf), after_pipe))
             buf = []
             after_pipe = ch == "|" and not double
             i += 1 if double else 0
+            if ch == "\n" and pending:
+                i = _skip_heredoc_bodies(command, i + 1, pending) - 1
+                pending = []
         else:
             buf.append(ch)
         i += 1
@@ -246,8 +264,32 @@ def _split_command(command):
     return segs
 
 
+def _skip_heredoc_bodies(command, pos, delimiters):
+    """Index just past the heredoc bodies that start at pos, one per delimiter."""
+    lines = command[pos:].split("\n")
+    used = 0
+    for delim in delimiters:
+        while used < len(lines):
+            line = lines[used].strip()
+            used += 1
+            if line == delim:
+                break
+    return min(len(command), pos + sum(len(line) + 1 for line in lines[:used]))
+
+
+def _unwrap(words):
+    """Drop launcher prefixes (uv run, poetry run, npx, ...) so the wrapped tool is classified."""
+    for prefix in WRAPPER_PREFIXES:
+        if tuple(words[:len(prefix)]) == prefix:
+            words = words[len(prefix):]
+            while words and (words[0] in WRAPPER_FLAGS):
+                words = words[1:]
+            break
+    return words
+
+
 def _segment_words(segment):
-    """Words of one segment without env assignments and rtk / rtk proxy; returns (words, via_proxy)."""
+    """Words of one segment without env assignments, rtk / rtk proxy and launchers; returns (words, via_proxy)."""
     try:
         words = shlex.split(segment)
     except ValueError:
@@ -260,7 +302,20 @@ def _segment_words(segment):
         if words and words[0] == "proxy":
             words = words[1:]
             proxy = True
-    return words, proxy
+    return _unwrap(words), proxy
+
+
+def _writes_file(words):
+    """True when the segment redirects output to a file or feeds a heredoc."""
+    for i, word in enumerate(words):
+        if word.startswith("<<") and not word.startswith("<<<"):
+            return True
+        m = re.match(r"^\d*>>?(.*)$", word)
+        if m:
+            target = m.group(1) or (words[i + 1] if i + 1 < len(words) else "")
+            if target and target != "/dev/null" and not target.startswith("&"):
+                return True
+    return False
 
 
 def _segment_class(words):
@@ -269,7 +324,7 @@ def _segment_class(words):
     cmd, rest = os.path.basename(words[0]), words[1:]
     if cmd in TEST_COMMANDS:
         return "test"
-    if cmd.startswith("python") and rest[:1] == ["-m"] and rest[1:2] and rest[1] in ("pytest", "unittest"):
+    if cmd.startswith("python") and "-m" in rest[:-1] and rest[rest.index("-m") + 1] in ("pytest", "unittest"):
         return "test"
     if cmd in PACKAGE_RUNNERS and (rest[:1] == ["test"] or rest[:2] == ["run", "test"]):
         return "test"
@@ -280,9 +335,9 @@ def _segment_class(words):
     if cmd in SEARCH_COMMANDS:
         return "search"
     if cmd == "sed":
-        return "read" if any(SED_QUIET_RE.match(r) for r in rest) else None
+        return "read" if any(SED_QUIET_RE.match(r) for r in rest) and not _writes_file(words) else None
     if cmd in READ_COMMANDS:
-        return "read"
+        return None if _writes_file(words) else "read"
     return None
 
 
@@ -358,7 +413,8 @@ def _read_path(words):
     """File named by a cat/head/tail/sed -n/read/bat segment, else None."""
     if os.path.basename(words[0]) not in FILE_READ_COMMANDS:
         return None
-    paths = [w for w in words[1:] if not w.startswith("-") and not w.isdigit() and not SED_SCRIPT_RE.match(w)]
+    paths = [w for w in words[1:] if not w.startswith("-") and not w.isdigit()
+             and not SED_SCRIPT_RE.match(w) and not REDIRECT_WORD_RE.match(w)]
     return paths[-1] if paths else None
 
 
