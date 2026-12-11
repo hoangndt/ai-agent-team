@@ -27,9 +27,9 @@ MARKERS = {
     "epic_planner": ["OUTCOME-FIRST STORY BREAKDOWN", "BACKLOG REDUCTION PASS",
                      "DEPENDENCY DISCIPLINE", "SCOPE PRESERVATION"],
     "epic_breakdown_reviewer": ["NECESSITY-FIRST BREAKDOWN REVIEW"],
-    "architect": ["ASSUMPTION DISCIPLINE"],
-    "architect_reviewer": ["TICKET DESIGN REVIEW SCOPE"],
-    "developer": ["IMPLEMENTATION MINIMALITY"],
+    "architect": ["ASSUMPTION DISCIPLINE", "FILES TO TOUCH MAP"],
+    "architect_reviewer": ["TICKET DESIGN REVIEW SCOPE", "FILES TO TOUCH MAP CHECK"],
+    "developer": ["IMPLEMENTATION MINIMALITY", "FILES TO TOUCH MAP"],
     "distiller": ["ADR NECESSITY RULE"],
 }
 UNCHANGED_ROLES = ("arch_init", "reviewer", "qa")
@@ -204,6 +204,30 @@ class ProducerContractTests(unittest.TestCase):
             self.assertIn(needle, text)
         self.assertIn("Escalate only decisions that", text)
         self.assertIn("Raise only points that meet an ASSUMPTION DISCIPLINE escalation criterion", text)
+
+    def test_architect_files_to_touch_map(self):
+        text = role("architect")
+        for needle in ("## Files To Touch", "do not run an extra exploration pass", "`unverified`",
+                       "a trivial ticket gets one or two lines", "files/modules to modify or create",
+                       "key entry points/symbols", "existing patterns or helpers to reuse",
+                       "tests to extend", "one-line reason"):
+            self.assertIn(needle, text)
+        self.assertLess(text.index("2. design_note.md"), text.index("`## Files To Touch` section first"))
+        self.assertIn("## Files To Touch", (ROOT / ".ai" / "templates" / "design_note.md").read_text())
+
+    def test_developer_files_to_touch_map(self):
+        text = role("developer")
+        for needle in ("## Files To Touch", "one batched turn", "Verify cheaply", "`unverified`",
+                       "Explore outside the map only when it is wrong or incomplete",
+                       "## Map Deviations", "`none (no map)`", "`none` when the map held"):
+            self.assertIn(needle, text)
+
+    def test_architect_reviewer_files_to_touch_check(self):
+        text = role("architect_reviewer")
+        for needle in ("## Files To Touch", "a missing map is not an issue", "[optional]",
+                       "Non-trivial ticket with no map: `medium`", "contradicting `task_spec.md`",
+                       "Never `high` and never a reason for `block`"):
+            self.assertIn(needle, text)
 
     def test_developer_contracts(self):
         text = role("developer")

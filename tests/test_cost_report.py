@@ -249,6 +249,46 @@ class ClassifyTests(unittest.TestCase):
         for command, expected in cases.items():
             self.assertEqual(cost_report.classify_bash(command), expected, command)
 
+    def test_other_buckets(self):
+        cases = {
+            "cat > f <<'EOF'\nx\nEOF": "shell_write", "echo x >> f": "shell_write",
+            "sed -i s/a/b/ f": "shell_write", "tee f": "shell_write", "cat a | tee out.txt": "shell_write",
+            "perl -pi -e s/a/b/ f": "shell_write", "patch -p1 < x.diff": "shell_write",
+            "python3 script.py": "script_run", "python - <<'EOF'\nprint(1)\nEOF": "script_run",
+            "node a.js": "script_run", "./run.sh": "script_run", "bash x.sh": "script_run",
+            "uv run python x.py": "script_run", "go run .": "script_run",
+            "npm install": "build_pkg", "make build": "build_pkg", "pip install x": "build_pkg",
+            "dotnet build": "build_pkg", "docker ps": "build_pkg", "uv sync": "build_pkg",
+            "ffmpeg -i a b.mp4": "media_tool", "yt-dlp u": "media_tool",
+            "mkdir -p x": "fs_nav", "rm -f y": "fs_nav", "mv a b": "fs_nav",
+            "ps aux": "proc_env", "sleep 1": "proc_env", "echo hi": "proc_env", "echo hi 2>&1": "proc_env",
+            "gh pr list": "net_cli", "curl -s u": "net_cli",
+            "zzz --flag": "unknown", "cd x": "unknown", "": "unknown",
+        }
+        for command, expected in cases.items():
+            self.assertEqual(cost_report.classify_other(command), expected, command)
+
+    def test_other_bucket_redirects_and_priority(self):
+        cases = {
+            "python x.py > /dev/null": "script_run", "python x.py 2>&1": "script_run",
+            "python x.py 2>/dev/null": "script_run", "python x.py > out.log": "shell_write",
+            "cd x && ./run.sh && echo ok > log": "shell_write", "mkdir x && ffmpeg -i a b": "media_tool",
+            "ps aux; zzz": "proc_env", "zzz && zzz2": "unknown", "echo a > f": "shell_write",
+        }
+        for command, expected in cases.items():
+            self.assertEqual(cost_report.classify_other(command), expected, command)
+
+    def test_other_bucket_names_are_ordered_and_unique(self):
+        self.assertEqual(len(set(cost_report.OTHER_BUCKETS)), len(cost_report.OTHER_BUCKETS))
+        self.assertEqual(cost_report.OTHER_BUCKETS[0], "shell_write")
+        self.assertEqual(cost_report.OTHER_BUCKETS[-1], "unknown")
+        self.assertEqual(cost_report._classify_other("/opt/bin/zzz --token secret x")[1], "zzz")
+
+    def test_other_garbled_input_never_raises(self):
+        for command in (None, 5, [], {}, "", "   ", "cd /x", "echo 'unterminated", "cat <<EOF", ">", "&&"):
+            self.assertIn(cost_report.classify_other(command), cost_report.OTHER_BUCKETS, repr(command))
+        self.assertEqual(cost_report._classify_other(None), ("unknown", "(none)"))
+
     def test_garbled_input_never_raises(self):
         self.assertEqual(cost_report.classify_call("Bash", {}), "bash_other")
         self.assertEqual(cost_report.classify_call("Bash", {"command": 5}), "bash_other")
@@ -434,12 +474,108 @@ class ToolBreakdownTests(unittest.TestCase):
                      "tool_calls_per_message": 0.5,
                      "tokens": {"input": 2, "output": 500, "cache_write": 24100, "cache_read": 60000},
                      "est_usd": 0.1, "first_call_cache_read": 18000, "first_call_cache_write": 24000}
-        agent = {k: v for k, v in sess["agents"][0].items() if k not in ("tools", "signals")}
+        extra = ("tools", "signals", "bash_other_split")
+        agent = {k: v for k, v in sess["agents"][0].items() if k not in extra}
         self.assertEqual(agent, dict(old_agent, est_usd=agent["est_usd"]))
         self.assertEqual(set(sess), {"session", "total_cost_usd", "main", "subagents", "agents"})
-        self.assertEqual({k for k in sess["main"] if k not in ("tools", "signals")}, {"calls", "tokens", "est_usd"})
+        self.assertEqual({k for k in sess["main"] if k not in extra}, {"calls", "tokens", "est_usd"})
         self.assertEqual(set(rep), {"rates_usd_per_mtok", "sessions", "stages", "tool_breakdown", "rtk_signals"})
         self.assertEqual({r["stage"] for r in rep["stages"]}, {"architect_prompt", "dev_prompt"})
+
+    def make_other(self):
+        write_jsonl(self.session, [
+            user("go"),
+            tool_turn("o1", usage(10, 0, 0), ("o1a", "Bash", {"command": "sleep 1"})),
+        ])
+        write_jsonl(self.subdir / "agent-a.jsonl", [
+            user("Read and execute .ai/runs/T/dev/dev_prompt.md"),
+            tool_turn("m1", usage(100, 0, 0), ("r1", "Read", {"file_path": "a"}), ("r2", "Read", {"file_path": "b"}),
+                      ("r3", "Edit", {"file_path": "a"}), ("b1", "Bash", {"command": "cat > f <<'EOF'\nx\nEOF"})),
+            tool_turn("m2", usage(60, 0, 0), ("b2", "Bash", {"command": "python3 s.py"})),
+            tool_turn("m3", usage(40, 0, 0), ("b3", "Bash", {"command": "zzz --opt secret"}),
+                      ("b4", "Bash", {"command": "zzz again"})),
+            tool_turn("m4", usage(20, 0, 0), ("b5", "Bash", {"command": 7}), ("b6", "Read", {"file_path": "c"})),
+        ])
+        write_jsonl(self.subdir / "agent-b.jsonl", [
+            user("Read and execute .ai/runs/T/dev/dev_prompt.md"),
+            tool_turn("n1", usage(30, 0, 0), ("c1", "Bash", {"command": "mkdir -p x"}),
+                      ("c2", "Bash", {"command": "yyy q"})),
+        ])
+
+    def test_other_split_reconciles_per_agent_stage_and_session(self):
+        self.make_other()
+        rep = self.report()
+        sess = rep["sessions"][0]
+        for unit in (*sess["agents"], sess["main"]):
+            split, other = unit["bash_other_split"], unit["tools"]["bash_other"]
+            self.assertEqual(sum(b["calls"] for b in split["buckets"].values()), other["calls"])
+            self.assertAlmostEqual(sum(b["usd"] for b in split["buckets"].values()), other["usd"], places=5)
+        dev = {r["stage"]: r for r in rep["tool_breakdown"]}["dev_prompt"]
+        buckets = dev["other_buckets"]
+        self.assertEqual(sum(b["calls"] for b in buckets.values()), dev["types"]["bash_other"]["calls"])
+        self.assertAlmostEqual(sum(b["usd"] for b in buckets.values()), dev["types"]["bash_other"]["usd"], places=3)
+        self.assertEqual({b: e["calls"] for b, e in buckets.items() if e["calls"]},
+                         {"shell_write": 1, "script_run": 1, "fs_nav": 1, "unknown": 4})
+        self.assertEqual(buckets["shell_write"]["call_share"], round(1 / dev["calls"], 3))
+        self.assertEqual(set(buckets), set(cost_report.OTHER_BUCKETS))
+
+    def test_edit_like_and_unknown_commands(self):
+        self.make_other()
+        dev = {r["stage"]: r for r in self.report()["tool_breakdown"]}["dev_prompt"]
+        self.assertEqual(dev["calls"], 11)
+        self.assertEqual((dev["edit_like_calls"], dev["edit_share"]), (2, round(1 / 11, 3)))
+        self.assertEqual(dev["edit_like_share"], round(2 / 11, 3))
+        self.assertEqual(dev["explore_to_edit"], 3.0)
+        self.assertEqual(dev["explore_to_edit_like"], 1.5)
+        self.assertGreater(dev["edit_like_cost_share"], dev["edit_cost_share"])
+        self.assertEqual(dev["unknown_commands"],
+                         [{"cmd": "zzz", "calls": 2}, {"cmd": "(none)", "calls": 1}, {"cmd": "yyy", "calls": 1}])
+        self.assertNotIn("secret", json.dumps(dev))
+
+    def test_zero_other_and_zero_edit_like(self):
+        self.make_tools()
+        rep = self.report()
+        for row in rep["tool_breakdown"]:
+            self.assertEqual(sum(b["calls"] for b in row["other_buckets"].values()), 0)
+            self.assertEqual(row["unknown_commands"], [])
+            self.assertEqual(row["edit_like_calls"], row["types"]["edit"]["calls"])
+        orch = {r["stage"]: r for r in rep["tool_breakdown"]}["orchestrator"]
+        self.assertEqual((orch["edit_like_share"], orch["edit_like_cost_share"]), (0, 0))
+        self.assertIsNone(orch["explore_to_edit_like"])
+        text = cost_report.render_text(rep)
+        self.assertIn("Explore vs edit-like per stage", text)
+        self.assertNotIn("Largest unknown bash_other commands", text)
+        self.assertFalse([ln for ln in text.splitlines() if ln.split()[1:2] and ln.split()[1].startswith(".")])
+        orch_line = [ln for ln in text.split("Explore vs edit-like per stage")[1].splitlines()
+                     if ln.strip().startswith("orchestrator")][0]
+        self.assertIn("n/a", orch_line)
+
+    def test_text_is_additive_for_buckets(self):
+        self.make_other()
+        text = cost_report.render_text(self.report())
+        lines = text.splitlines()
+        own = [i for i, ln in enumerate(lines) if ln.startswith("  dev_prompt") and " bash_other " in ln]
+        self.assertEqual(len(own), 1)
+        subs = lines[own[0] + 1:own[0] + 5]
+        self.assertTrue(all(ln.split()[1].startswith(".") for ln in subs), subs)
+        self.assertEqual([ln.split()[1] for ln in subs], [".shell_write", ".script_run", ".fs_nav", ".unknown"])
+        self.assertIn("Largest unknown bash_other commands per stage", text)
+        self.assertIn("zzz (2)", text)
+        self.assertLess(text.index("Explore vs edit vs test"), text.index("Explore vs edit-like per stage"))
+        self.assertLess(text.index("Largest unknown"), text.index("rtk truncation / retry signals"))
+        # Dropping the new sub-rows and sections leaves the original rendering intact.
+        kept, skipping = [], False
+        for ln in lines:
+            if ln.startswith("Explore vs edit-like") or ln.startswith("Largest unknown"):
+                skipping = True
+            elif skipping and ln.startswith("rtk truncation"):
+                skipping = False
+            if skipping or (len(ln.split()) > 1 and ln.split()[1].startswith(".")):
+                continue
+            kept.append(ln)
+        self.assertEqual([ln for ln in kept if ln.strip().startswith("dev_prompt") and " bash_other " in ln], [lines[own[0]]])
+        self.assertIn("Explore vs edit vs test per stage (explore = read + search + bash_search + bash_read)", kept)
+        self.assertIn("rtk truncation / retry signals (heuristic, suspected only)", kept)
 
     def test_cli_json_and_rates(self):
         self.make_tools()
@@ -451,6 +587,16 @@ class ToolBreakdownTests(unittest.TestCase):
         r = self.run_cli("--projects-dir", str(self.proj))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Explore vs edit vs test", r.stdout)
+
+    def test_cli_other_buckets_json_and_rates(self):
+        self.make_other()
+        base = json.loads(self.run_cli("--projects-dir", str(self.proj), "--json").stdout)
+        dbl = json.loads(self.run_cli("--projects-dir", str(self.proj), "--json", "--rates", '{"output": 30}').stdout)
+        b = {r["stage"]: r for r in base["tool_breakdown"]}["dev_prompt"]["other_buckets"]
+        d = {r["stage"]: r for r in dbl["tool_breakdown"]}["dev_prompt"]["other_buckets"]
+        self.assertGreater(b["unknown"]["usd"], 0)
+        for name in b:
+            self.assertAlmostEqual(d[name]["usd"], b[name]["usd"] * 2, places=3)
 
 
 if __name__ == "__main__":

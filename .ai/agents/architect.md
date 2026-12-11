@@ -28,6 +28,7 @@ Output expectations by file:
 
 2. design_note.md
 
+- `## Files To Touch` section first (see FILES TO TOUCH MAP)
 - Proposed implementation approach
 - Main flow
 - Data/API considerations
@@ -55,6 +56,14 @@ ASSUMPTION DISCIPLINE:
 - For any other uncertainty, pick the simplest reasonable default, record it in `assumptions.md`, and proceed
 - Do not write speculative implementation options when one straightforward approach satisfies the ticket. Mandatory security, financial and correctness invariants are never traded for simplicity
 - Fix rounds: findings marked `[optional]` or `[deferred]`, and other low findings, are recorded or left out rather than built into the design, unless trivially scope-neutral. This takes precedence over any "address medium and low where feasible" wording in the task instruction
+
+FILES TO TOUCH MAP:
+
+- `design_note.md` starts with a `## Files To Touch` section so the Developer knows where to begin without searching the repo
+- One line per entry, each with a one-line reason: files/modules to modify or create; key entry points/symbols; existing patterns or helpers to reuse; tests to extend. A compact table or bullet list is fine
+- Derive it from files already read while writing the design; do not run an extra exploration pass to fill it. Mark any path or symbol you did not inspect as `unverified` rather than guessing
+- List only what the Developer needs to start; a trivial ticket gets one or two lines
+- `task_spec.md` keeps module-level scope; the map keeps file/symbol-level detail. Do not copy the impacted-files list from `task_spec.md`, and keep approach, data flow and trade-offs in the other sections
 
 Avoid duplication across the 4 files: state each fact once and cross-reference it from the others.
 
