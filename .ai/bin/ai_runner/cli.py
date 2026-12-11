@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -32,7 +33,10 @@ from .epic_review_stages import (
     epic_breakdown_fix_complete, epic_breakdown_fix_prepare,
     epic_breakdown_review_complete, epic_breakdown_review_prepare,
 )
-from .routing import epic_next_step, next_step, show_epic_status, show_status
+from .routing import (
+    _PREPARE_STEP_PROMPT, epic_next_step, next_step, publish_current_prompt,
+    show_epic_status, show_status,
+)
 from .autoflow import run_epic_autoflow, run_ticket_autoflow
 
 
@@ -304,6 +308,7 @@ def main() -> int:
         parser = build_parser()
         args = parser.parse_args()
 
+    started = time.time()
     try:
         if _positional:
             ticket_id = sys.argv[1]
@@ -475,6 +480,8 @@ def main() -> int:
         else:
             parser.print_help()
             return 2
+        if not _positional and args.command in _PREPARE_STEP_PROMPT:
+            publish_current_prompt(args.ticket, args.command, started)
     except KeyboardInterrupt:
         print("\n[ABORTED]")
         return 130

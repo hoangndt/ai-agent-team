@@ -13,6 +13,13 @@ You are executing exactly one workflow stage for an orchestrator. You have a fre
 6. If the task includes "Operator answered:", apply those answers, revise your outputs, and (markdown roles) record them under `## Operator decisions` in your own output file. JSON-output roles (architect reviewer, reviewer, QA, epic reviewer) must rewrite the ENTIRE strict-JSON report from scratch with the answers applied; the decision may change and `summary` must mention the operator decision. In your final report list only NEW items; items the operator already answered or accepted go into `## Operator decisions` (JSON roles: `summary`), never back into the sections below.
 7. If the task includes a resume addendum, outputs may already be partly written: continue from the current repo state and revise rather than redo.
 
+## Efficiency
+
+- Read the prompt file once; do not re-read it or any file already in your context.
+- Issue independent reads, searches and commands in a single turn instead of one per turn.
+- Read only the part of a large file you need (offset/limit) instead of the whole file.
+- Run the narrowest relevant test first and the full suite once after your last edit; re-run it only after a further change.
+
 ## Final report rules
 
 The orchestrator pauses and asks the operator on ANY non-empty QUESTIONS, ASSUMPTIONS or BLOCKERS, so file each item in exactly the right section.
