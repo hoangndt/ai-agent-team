@@ -102,7 +102,18 @@ Both sections are appended after the existing output (and in `--json` as the new
 - **Explore vs edit vs test**: `expl` = read + search + bash_search + bash_read, `edit` = edit, `test` = bash_test, each as share of calls (`expl%`) and of cost (`expl$%`); `expl/edit` = explore calls divided by edit calls (`n/a` and `null` in JSON when a stage has no edit call).
 - **rtk truncation / retry signals**: per stage, counts of the heuristic signals below, `susp` (suspect calls, union), `susp%` (share of the stage's calls) and `cost%` (share of the stage's attributed cost).
 
-Type vocabulary (`TOOL_TYPES`): `read` (Read), `search` (Grep, Glob), `edit` (Edit, Write, MultiEdit, NotebookEdit), `agent` (Agent, Task, SendMessage, TaskStop, SubagentHandback), `mcp` (`mcp__*`), `other` (anything else, e.g. ToolSearch, Skill, WebFetch), and for Bash `bash_test`, `bash_git`, `bash_search`, `bash_read`, `bash_other`. A Bash command is split on `&&`, `||`, `;`, `|` and newlines (outside quotes, heredoc bodies skipped); `cd` segments, leading `VAR=x` assignments, an `rtk` / `rtk proxy` prefix and launchers (`uv run`, `poetry run`, `pipenv run`, `pnpm exec`, `npx`, `bunx`) are ignored, and a `head`/`tail`/`wc`/`sed -n` that only filters a pipe is ignored. The command takes the first matching class in priority test > git > search (`grep egrep rg ag find fd ls tree`) > read (`cat head tail sed -n read wc bat`) > other. A `cat`/`head`/`tail`/`sed -n`/`read`/`bat`/`wc` segment that redirects output to a file (`>`/`>>`, other than `/dev/null` or `2>&1`) or feeds a heredoc is a shell write and is classified `bash_other`, not `bash_read`; shell writes are therefore not counted as edits (the `edit` type is only the Edit/Write/MultiEdit/NotebookEdit tools), so edit work done through `cat > file <<EOF` or `sed -i` is under-counted in the edit share. Test commands: pytest, unittest (also `python -m pytest|unittest` with extra python flags), jest, vitest, mocha, phpunit, tox, `npm|yarn|pnpm test`, `go|cargo|dotnet|make test`, optionally behind the launchers above. Not recognized (classified `bash_other`, so `test_share` can be under-counted): other wrappers or launcher flags with values (`uv run --with x pytest`), `rtk test`, `./gradlew test`, `bundle exec rspec`, project scripts.
+Type vocabulary (`TOOL_TYPES`): `read` (Read), `search` (Grep, Glob), `edit` (Edit, Write, MultiEdit, NotebookEdit), `agent` (Agent, Task, SendMessage, TaskStop, SubagentHandback), `mcp` (`mcp__*`), `other` (anything else, e.g. ToolSearch, Skill, WebFetch), and for Bash `bash_test`, `bash_git`, `bash_search`, `bash_read`, `bash_other`. A Bash command is split on `&&`, `||`, `;`, `|` and newlines (outside quotes, heredoc bodies skipped); `cd` segments, leading `VAR=x` assignments, an `rtk` / `rtk proxy` prefix and launchers (`uv run`, `poetry run`, `pipenv run`, `pnpm exec`, `npx`, `bunx`) are ignored, and a `head`/`tail`/`wc`/`sed -n` that only filters a pipe is ignored. The command takes the first matching class in priority test > git > search (`grep egrep rg ag find fd ls tree`) > read (`cat head tail sed -n read wc bat`) > other. A `cat`/`head`/`tail`/`sed -n`/`read`/`bat`/`wc` segment that redirects output to a file (`>`/`>>`, other than `/dev/null` or `2>&1`) or feeds a heredoc is a shell write and is classified `bash_other`, not `bash_read`; the `edit` type stays limited to the Edit/Write/MultiEdit/NotebookEdit tools, and shell-side edits are reported separately as the edit-like figure (see "How to read the bash_other buckets"), so `edit%` itself is unchanged. Test commands: pytest, unittest (also `python -m pytest|unittest` with extra python flags), jest, vitest, mocha, phpunit, tox, `npm|yarn|pnpm test`, `go|cargo|dotnet|make test`, optionally behind the launchers above. `bash_other` is split a second time into buckets (`OTHER_BUCKETS`, evaluated per segment of the command; a `shell_write` segment anywhere wins, otherwise the first bucket in this order that matches any segment): `shell_write` (output redirect to a real file, `tee`, `sed -i`, `perl -i`, `patch`; a heredoc alone is not a write), `script_run` (`python*`, `node`, `ruby`, `bash`/`sh`/`zsh`, `php`, `java`, `deno`, `bun`, `./x`, `go|cargo|dotnet run`), `build_pkg` (`npm|yarn|pnpm` non-test, `pip`, `make`, `gradle`, `mvn`, `tsc`, `docker`, `ruff`/`eslint`/`prettier`/`black`, `uv pip|sync|add`, `cargo build|check|clippy|fmt`, `dotnet build|restore`, `go build|vet|mod`), `media_tool` (`ffmpeg`, `ffprobe`, `yt-dlp`, `convert`, `magick`, `sox`), `fs_nav` (`mkdir`, `rm`, `cp`, `mv`, `touch`, `chmod`, `ln`, `pwd`, `stat`, `du`, `file`, `realpath`, `dirname`, `basename`, `mktemp`), `proc_env` (`ps`, `kill`, `pkill`, `lsof`, `env`, `printenv`, `export`, `which`, `type`, `date`, `uname`, `sleep`, `caffeinate`, `timeout`, `echo`/`printf` without redirect), `net_cli` (`gh`, `curl`, `wget`, `jq`) and `unknown` (everything else). The command lists are module-level constants in `cost_report.py`, so extending them is a data change. Known limits: file edits performed inside a script (`python -c "open(...).write(...)"`, `node script.js`) are invisible and stay in `script_run`; a shell write chained with a higher-priority class (`cat > f <<EOF ... && git add`, `... && pytest`) keeps the class of the existing priority and is not counted as edit-like. Not recognized (classified `bash_other`, so `test_share` can be under-counted): other wrappers or launcher flags with values (`uv run --with x pytest`), `rtk test`, `./gradlew test`, `bundle exec rspec`, project scripts.
+
+### How to read the bash_other buckets
+
+`bash_other` is the largest non-explore bucket in dev (see the baselines below), so it is split to show what it is made of. The split is additive: `TOOL_TYPES`, `classify_bash` and every older line and JSON key are unchanged, and the bucket calls and USD sum exactly to the `bash_other` row of the same stage.
+
+- **Sub-rows**: under each stage's `bash_other` line in "Tool mix per stage", one indented row per non-empty bucket, prefixed with `.` (for example `.shell_write`) so it cannot be mistaken for a tool type. Columns are the same (calls, share of the stage's calls, `~USD`, share of the stage's cost), so the denominator is the stage total, not `bash_other`. `unknown` is always shown when non-empty.
+- **Explore vs edit-like per stage**: `like` = edit-like calls = `edit` type calls + `shell_write` bucket calls; `like%` and `like$%` are shares of the stage's calls and cost; `expl/like` = explore calls divided by edit-like calls (`n/a` and `null` in JSON when zero). Read it next to the unchanged `edit%` and `expl/edit` columns: the gap between the two is work done through the shell.
+- **Largest unknown bash_other commands per stage**: first word (basename only, never arguments) of the commands left in `unknown`, with call counts, so the remainder is named and the rules can be extended from real data. The section is omitted when no stage has an unknown command.
+- **JSON**: per tool_breakdown row `other_buckets` (every bucket with `calls`, `call_share`, `usd`, `cost_share`), `edit_like_calls`, `edit_like_share`, `edit_like_cost_share`, `explore_to_edit_like` and `unknown_commands`; per agent and per `main` entry `bash_other_split` (`buckets` plus `unknown_commands`).
+
+Bucket cost shares inherit the equal split per turn, so they are indicative. In the local data `script_run` in the orchestrator is mostly `ai_run.py` / `ai_wrap.py` calls, which is the workflow itself rather than exploration or editing.
 
 ### Cost attribution
 
@@ -126,29 +137,60 @@ Truncation markers (`TRUNCATION_RE`, case-insensitive, anchored on purpose): `[f
 
 ### Measured on local transcripts
 
-Sample: mi-portal 20 sessions with 81 sub-agents (58 labelled ticket-workflow stages, including 8 dev and 8 architect agents; the rest are ad hoc agents), and youtube-highlight-workflow 1 session with 8 sub-agents (1 dev, 2 architect; no `cost-state`). 2,482 tool results scanned. Small sample, one operator, one rtk version; the numbers will move with the local session set and are not reproducible in CI.
+Refreshed 2026-12-11 by running `cost_report.py` on `~/.claude-emma/projects/-Users-hoangtuan-Desktop-Projects-FSOFT-NRC-mi-portal` and `...-personal-youtube-highlight-workflow`. Sample: mi-portal 20 sessions (18 with a `cost-state`) with 81 sub-agents (58 labelled ticket-workflow stages, including 8 dev and 8 architect agents; the rest are ad hoc agents), and youtube-highlight-workflow 3 sessions (2 with a `cost-state`, the third is an empty stub) with 18 sub-agents, all ticket-workflow stages (3 dev, 4 architect). 3,097 tool results scanned (2,635 mi-portal, 462 youtube). Small sample, one operator, one rtk version; the numbers will move with the local session set and are not reproducible in CI. Since the previous refresh the mi-portal figures are unchanged and the youtube set grew from 1 session and 8 sub-agents to 3 sessions and 18.
 
-| Dataset and stage | Calls | Explore | Edit | Test | Explore/edit |
-|---|---|---|---|---|---|
-| mi-portal dev | 394 | 46.4% | 4.8% | 4.1% | 9.6 |
-| mi-portal architect | 392 | 59.7% | 9.4% | 0.0% | 6.3 |
-| mi-portal orchestrator | 709 | 16.8% | 2.8% | 1.0% | 6.0 |
-| youtube dev | 56 | 48.2% | 1.8% | 16.1% | 27.0 |
-| youtube architect | 36 | 77.8% | 11.1% | 0.0% | 7.0 |
+| Dataset and stage | Calls | Explore | Edit | Edit-like | Test | Explore/edit | Explore/edit-like |
+|---|---|---|---|---|---|---|---|
+| mi-portal dev | 394 | 46.4% | 4.8% | 10.4% | 4.1% | 9.6 | 4.5 |
+| mi-portal architect | 392 | 59.7% | 9.4% | 10.2% | 0.0% | 6.3 | 5.9 |
+| mi-portal orchestrator | 709 | 16.8% | 2.8% | 12.1% | 1.0% | 6.0 | 1.4 |
+| youtube dev | 158 | 47.5% | 5.1% | 14.6% | 17.7% | 9.4 | 3.3 |
+| youtube architect | 62 | 74.2% | 12.9% | 12.9% | 0.0% | 5.8 | 5.8 |
 
-Explore is 46-78% of dev and architect calls and 34-58% of their estimated cost, against 2-11% edit (5-30% by cost). Within explore, `bash_search` is the largest bucket for mi-portal dev (27% of calls) and architect (41%); `read` (8-10%) and `bash_read` (9-11%) follow. Shell file writes (`cat > f <<EOF`, `cat a > b`) are `bash_other`, which is 17% of mi-portal dev calls, so edit work done through the shell is not in the edit share. An earlier version counted those writes as reads and overstated mi-portal dev explore (51%), `repeat_reads` (64) and the suspect share (7.9%).
+Explore is 46-74% of dev and architect calls and 35-59% of their estimated cost, against 5-13% edit (7-24% by cost). Within explore, `bash_search` is the largest bucket for mi-portal dev (27% of calls) and architect (41%); `read` (8-10%) and `bash_read` (9-11%) follow. Shell file writes (`cat > f <<EOF`, `cat a > b`, `sed -i`) are `bash_other`; counting them as edit-like roughly doubles the dev edit share (4.8% to 10.4% mi-portal, 5.1% to 14.6% youtube) and cuts dev explore-to-edit-like to 3.3-4.5.
 
-| Signal (ticket-workflow stages only) | mi-portal (1,271 calls, ~47 USD) | youtube (137 calls, ~4.8 USD) |
+`bash_other` in dev, by bucket (share of the dev stage's calls / cost):
+
+| Dataset | `bash_other` total | shell_write | script_run | build_pkg | proc_env | net_cli | unknown |
+|---|---|---|---|---|---|---|---|
+| mi-portal dev | 16.8% / 25.1% | 5.6% / 12.6% | 9.9% / 11.7% | 0.3% / 0.1% | 0.3% / 0.1% | 0.5% / 0.2% | 0.3% / 0.3% |
+| youtube dev | 18.4% / 28.8% | 9.5% / 17.7% | 8.2% / 10.6% | 0 | 0.6% / 0.4% | 0 | 0 |
+
+The ticket's figures (dev `bash_other` about 18% of calls and about 29% of cost) are reproduced by the youtube dataset (18.4% / 28.8%); mi-portal is a bit lower (16.8% / 25.1%). About 60% of dev `bash_other` cost is `shell_write` in the youtube data (17.7 of 28.8 points) and about half in mi-portal (12.6 of 25.1): the bucket is largely edit work done through the shell, with `script_run` (the project's own scripts and `python` one-offs) the rest. `unknown` is two calls in the whole mi-portal set (a `for` loop in the orchestrator and a `(dotnet ...` subshell in dev) and none in youtube, so the rules cover the local data; other projects will need new entries in the command sets.
+
+| Signal (ticket-workflow stages only) | mi-portal (1,271 calls, ~47 USD) | youtube (319 calls, ~11 USD) |
 |---|---|---|
-| Truncated results | 12 | 4 |
+| Truncated results | 12 | 5 |
 | Retry after truncation | 3 | 1 |
 | `rtk proxy` calls | 1 | 1 |
-| `rerun_same` / `rerun_narrower` | 12 / 23 | 1 / 0 |
-| `repeat_reads` | 48 | 3 |
-| Suspect calls (share of calls) | 84 (6.6%) | 5 (3.6%) |
-| Suspect cost (share of cost) | ~4.0 USD (8.5%) | ~0.06 USD (1.3%) |
+| `rerun_same` / `rerun_narrower` | 12 / 23 | 2 / 2 |
+| `repeat_reads` | 48 | 6 |
+| Suspect calls (share of calls) | 84 (6.6%) | 11 (3.4%) |
+| Suspect cost (share of cost) | ~4.0 USD (8.5%) | ~0.21 USD (1.9%) |
 
-Reading: the rtk hypothesis (truncation forces retries and workarounds) is weakly supported at best. Truncated results are under 1% of results, only 4 retry calls followed one within 3 calls, and `rtk proxy` is used once per dataset in ticket stages (11 more in mi-portal orchestrator sessions). Most suspect calls are repeated reads (48 of 84 and 3 of 5), which truncation does not explain and which may be legitimate re-checks. The clearer signal is exploration volume itself: a 6-27 explore-to-edit ratio in dev and architect agents (6-10 in mi-portal), mostly search and reads. That is circumstantial support for a files-to-touch map or code graph, but this data does not show how many of those calls such a map would remove. Caveats: heuristics on short windows, equal cost split per turn, fitted rates, a single operator's sessions, and the youtube sample is a single ticket.
+Reading: the rtk hypothesis (truncation forces retries and workarounds) is weakly supported at best. Truncated results are under 1% of results, only 4 retry calls followed one within 3 calls, and `rtk proxy` is used once per dataset in ticket stages (11 more in mi-portal orchestrator sessions, 2 in youtube). Most suspect calls are repeated reads (48 of 84 and 6 of 11), which truncation does not explain and which may be legitimate re-checks. The clearer signal is exploration volume itself: a 6-10 explore-to-edit ratio in dev and architect agents, mostly search and reads (the youtube dev ratio is 9.4 across 3 agents; a single agent ranges from 6 to 27). That is circumstantial support for a files-to-touch map or code graph, but this data does not show how many of those calls such a map would remove. Caveats: heuristics on short windows, equal cost split per turn, fitted rates, a single operator's sessions, and the youtube sample is two tickets.
+
+### Baselines before the files-to-touch map (recorded 2026-12-11)
+
+Both youtube sessions are `/autopilot-ticket` runs (first message names the run id), so each session is one ticket: `1b237458` = `EPIC-001-US-010-shortlist-and-review-gate` (session total 4.96 USD), `71f3e126` = `EPIC-001-US-011-exact-clip-cutting` (6.69 USD). Neither ticket had a `## Files To Touch` map. Figures from `cost_report.py --session <prefix>` at the fitted rates; "calls" is assistant messages, "tool calls" counts all tool uses; explore share and ratios are over tool calls.
+
+| Ticket, session, dev agent | Calls | Tool calls | ~USD (share of session) | Explore share | Explore/edit | Edit-like share | `bash_other` mix (calls) |
+|---|---|---|---|---|---|---|---|
+| US-010, `1b237458`, first dev agent | 48 | 56 | 2.26 (46%) | 48.2% | 27.0 | 17.9% | 13: shell_write 9, script_run 4 |
+| US-011, `71f3e126`, first dev agent | 77 | 88 | 3.10 (46%) | 47.7% | 6.0 | 13.6% | 15: shell_write 5, script_run 9, proc_env 1 |
+| US-011, `71f3e126`, dev-fix round agent | 14 | 14 | 0.35 (5%) | 42.9% | n/a | 7.1% | 1: shell_write 1 |
+
+The second US-011 dev agent is the dev-fix round: it carries the `dev_prompt` label like the first, but the ticket's `status.json` history shows `dev_fix_prepare`/`dev_fix_complete` between two review rounds. Use the first dev agent as the baseline for a later comparison and treat the fix round separately. Dev is 46-52% of each ticket's cost, in line with the ticket's 47-52%. Across all three dev agents the dev stage averages 46.3 calls per agent. The US-011 first dev agent matches the ticket's quoted baseline (77 calls, 3.10 USD of 6.69 USD). The mi-portal sessions are a separate dataset, not baselines for these tickets.
+
+### Measurement plan (not run in this ticket)
+
+After this change is merged, run one comparable ticket (a similar-size multi-file ticket in the same project, with the architect and developer role files from this change) through `/autopilot-ticket` or `/start-ticket`, then compare against the baselines above using the commands in "How to re-measure":
+
+1. `cost_report.py --projects-dir <dir> --session <new session prefix>`; take the dev agent's calls, explore share and explore-to-edit (and explore-to-edit-like) from the "Explore vs edit" tables and the per-agent line.
+2. Read `## Map Deviations` in the ticket's `implementation_report.md` (`none` = the map held; entries = corrections; `none (no map)` = the architect omitted it) to tell a map that failed from one that was not used.
+3. Expected direction if the map works: fewer dev calls per agent, a lower dev explore share and a lower explore-to-edit ratio, with `edit%` and `edit-like%` roughly flat. A rise in architect cost from the added map is expected and should stay small against the dev saving.
+
+One ticket is anecdotal (dev calls vary from 14 to 84 per agent across the local sessions); treat a change smaller than that spread as unproven and repeat on a second ticket before drawing a conclusion. This plan is documented only; no comparable ticket was run as part of this change.
 
 Re-measure:
 

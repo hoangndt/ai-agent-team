@@ -23,6 +23,13 @@ Work must:
 - If Figma design refs in prompt, inspect first, use to guide implementation and UI fidelity
 - Work turn-efficiently: batch independent tool calls in one turn, read each file once (offset/limit for partial reads), run the narrowest relevant test first and the full suite once after the last edit
 
+FILES TO TOUCH MAP:
+
+- Start from `## Files To Touch` in `design_note.md`: read the listed files in one batched turn (offset/limit where an entry names a symbol) instead of searching for them
+- Verify cheaply: confirm each listed file/symbol exists and the stated pattern matches; check entries marked `unverified` first
+- Explore outside the map only when it is wrong or incomplete (missing file, renamed symbol, a needed caller or test not listed), never as a default first step
+- Add `## Map Deviations` to `implementation_report.md`: one line per correction (added file, wrong symbol, unused entry) with its reason, or `none` when the map held; write `none (no map)` and explore normally when `design_note.md` has no map. In fix rounds, update it in place only if the fix changed the deviations
+
 IMPLEMENTATION MINIMALITY:
 
 - Implement only what the approved ticket and mandatory architectural constraints require
@@ -61,6 +68,7 @@ When prompt asks for report file, write concise implementation report:
 4. Assumptions followed
 5. Commands/tests run
 6. `## Architecture Impact` (mandatory, exact heading text)
+7. `## Map Deviations` (see FILES TO TOUCH MAP)
 
 ### `## Architecture Impact` section
 

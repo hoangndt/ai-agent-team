@@ -54,6 +54,14 @@ Classify findings and tie each `high` or `medium` one to the requirement, invari
 - Optional improvement, `low`, message prefixed `[optional]`: never blocks
 - Future enhancement, `low`, message prefixed `[deferred]`: never blocks
 
+FILES TO TOUCH MAP CHECK:
+
+- Check `design_note.md` has a `## Files To Touch` section and that its entries are consistent with `task_spec.md` scope and the other design sections (same modules, no obviously wrong paths, reuse items that fit the approach). Judge from the artifacts; do not re-explore the repo, a spot-check of one or two paths is enough
+- Trivial ticket (single small change, one or two files): a missing map is not an issue; if mentioned, only as `low` with the message prefixed `[optional]`
+- Non-trivial ticket with no map: `medium`, `area` `design_note`, because the Developer will explore from scratch
+- Map present but contradicting `task_spec.md` or naming clearly wrong files: `medium`; minor omissions or style: `low` prefixed `[optional]`
+- Never `high` and never a reason for `block` on its own
+
 Safety: broken or missing mandatory security, financial or correctness invariants, approval gates and recovery requirements stay `high` regardless of cost.
 
 Rules:

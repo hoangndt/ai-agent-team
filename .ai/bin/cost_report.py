@@ -64,6 +64,25 @@ PATTERN_COMMANDS = {"grep", "egrep", "rg", "ag", "fd"}
 FIND_NAME_FLAGS = {"-name", "-iname", "-path", "-ipath", "-regex"}
 SED_QUIET_RE = re.compile(r"^-[A-Za-z]*n[A-Za-z]*$")
 SED_SCRIPT_RE = re.compile(r"^['\"]?[\d,$]+[a-z]?['\"]?$")
+# Second-level split of `bash_other`; order is the tie-break across the segments of one command.
+OTHER_BUCKETS = ("shell_write", "script_run", "build_pkg", "media_tool", "fs_nav", "proc_env",
+                 "net_cli", "unknown")
+EDIT_LIKE_BUCKETS = ("shell_write",)
+SCRIPT_COMMANDS = {"node", "ruby", "bash", "sh", "zsh", "php", "java", "deno", "bun"}
+BUILD_COMMANDS = {"pip", "pip3", "make", "gradle", "gradlew", "mvn", "tsc", "docker", "ruff", "eslint",
+                  "prettier", "black"}
+BUILD_SUBCOMMANDS = {"uv": {"pip", "sync", "add"}, "cargo": {"build", "check", "clippy", "fmt"},
+                     "dotnet": {"build", "restore"}, "go": {"build", "vet", "mod"}}
+RUN_SUBCOMMANDS = {"go", "cargo", "dotnet"}
+MEDIA_COMMANDS = {"ffmpeg", "ffprobe", "yt-dlp", "convert", "magick", "sox"}
+FS_COMMANDS = {"mkdir", "rmdir", "rm", "cp", "mv", "touch", "chmod", "ln", "pwd", "stat", "du", "file",
+               "realpath", "dirname", "basename", "mktemp"}
+PROC_COMMANDS = {"ps", "kill", "pkill", "lsof", "env", "printenv", "export", "which", "type", "date",
+                 "uname", "sleep", "caffeinate", "timeout", "echo", "printf", "true", "false"}
+NET_COMMANDS = {"gh", "curl", "wget", "jq"}
+IN_PLACE_RE = re.compile(r"^-[A-Za-z]*i|^--in-place")
+UNKNOWN_TOP = 8
+MAX_NAME_CHARS = 40
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Anchored rtk-style markers only: bare "truncated"/"omitted" mostly hits ordinary source text.
 TRUNCATION_RE = re.compile(
@@ -388,6 +407,59 @@ def classify_call(name, key):
     return "other"
 
 
+def _redirects_to_file(words):
+    """True when the segment redirects output to a real file (not /dev/null or an fd)."""
+    for i, word in enumerate(words):
+        m = re.match(r"^\d*>>?(.*)$", word)
+        if m:
+            target = m.group(1) or (words[i + 1] if i + 1 < len(words) else "")
+            if target and target != "/dev/null" and not target.startswith("&"):
+                return True
+    return False
+
+
+def _other_segment_bucket(words):
+    """Bucket of one segment; a heredoc alone is not a write, only a redirect, tee or in-place edit is."""
+    cmd, rest = os.path.basename(words[0]), words[1:]
+    if (_redirects_to_file(words) or cmd in ("tee", "patch")
+            or (cmd in ("sed", "perl") and any(IN_PLACE_RE.match(r) for r in rest))):
+        return "shell_write"
+    sub = rest[0] if rest else ""
+    if (words[0].startswith("./") or cmd.startswith("python") or cmd in SCRIPT_COMMANDS
+            or (cmd in RUN_SUBCOMMANDS and sub == "run")):
+        return "script_run"
+    if cmd in BUILD_COMMANDS or sub in BUILD_SUBCOMMANDS.get(cmd, ()) or cmd in PACKAGE_RUNNERS:
+        return "build_pkg"
+    if cmd in MEDIA_COMMANDS:
+        return "media_tool"
+    if cmd in FS_COMMANDS:
+        return "fs_nav"
+    if cmd in PROC_COMMANDS:
+        return "proc_env"
+    if cmd in NET_COMMANDS:
+        return "net_cli"
+    return "unknown"
+
+
+def _classify_other(command):
+    """(bucket, command name) for a `bash_other` command; the name is only meaningful for `unknown`."""
+    if not isinstance(command, str):
+        return "unknown", "(none)"
+    best, name = None, "(none)"
+    for words, _, _ in _bash_segments(command):
+        bucket = _other_segment_bucket(words)
+        if best is None or OTHER_BUCKETS.index(bucket) < OTHER_BUCKETS.index(best):
+            best = bucket
+        if bucket == "unknown" and name == "(none)":
+            name = os.path.basename(words[0])[:MAX_NAME_CHARS] or "(none)"
+    return best or "unknown", name
+
+
+def classify_other(command):
+    """Bucket of OTHER_BUCKETS for a `bash_other` command: shell_write > table order; never raises."""
+    return _classify_other(command)[0]
+
+
 def _first_segment(command, cls):
     for words, seg_cls, _ in _bash_segments(command):
         if seg_cls == cls:
@@ -535,6 +607,29 @@ def tool_summary(parsed, rates):
     return tools, detect_signals(parsed["tool_uses"], per_call)
 
 
+def other_split(parsed, rates):
+    """Per-transcript `bash_other_split`: calls and USD per bucket plus the top unknown command names."""
+    per_call, _ = attribute_costs(parsed, rates)
+    buckets = {b: {"calls": 0, "usd": 0.0} for b in OTHER_BUCKETS}
+    names = {}
+    for call in parsed["tool_uses"]:
+        if classify_call(call["name"], call["key"]) != "bash_other":
+            continue
+        bucket, name = _classify_other(call["key"].get("command"))
+        buckets[bucket]["calls"] += 1
+        buckets[bucket]["usd"] += per_call.get(call["id"], 0.0)
+        if bucket == "unknown":
+            names[name] = names.get(name, 0) + 1
+    for entry in buckets.values():
+        entry["usd"] = round(entry["usd"], 6)
+    return {"buckets": buckets, "unknown_commands": _top_unknown(names)}
+
+
+def _top_unknown(names):
+    top = sorted(names.items(), key=lambda kv: (-kv[1], kv[0]))[:UNKNOWN_TOP]
+    return [{"cmd": cmd, "calls": n} for cmd, n in top]
+
+
 def stage_label(first_user, tool_results, description):
     """Label a sub-agent by stage; never returns the constant dispatch alias name."""
     for name in PROMPT_RE.findall(first_user):
@@ -589,6 +684,7 @@ def analyze_session(session_file, rates):
             "first_call_cache_write": first["cache_write"],
             "tools": tools,
             "signals": signals,
+            "bash_other_split": other_split(parsed, rates),
         })
     sub_total = {k: sum(a["tokens"][k] for a in agents) for k in CLASSES}
     sub_est = sum(a["est_usd"] for a in agents)
@@ -599,7 +695,8 @@ def analyze_session(session_file, rates):
         "total_cost_usd": total,
         "main": {"calls": main["calls"], "tokens": main["tokens"],
                  "est_usd": round(estimate_usd(main["tokens"], rates), 4),
-                 "tools": main_tools, "signals": main_signals},
+                 "tools": main_tools, "signals": main_signals,
+                 "bash_other_split": other_split(main, rates)},
         "subagents": {"count": len(agents), "tokens": sub_total, "est_usd": round(sub_est, 4)},
         "agents": agents,
     }
@@ -629,11 +726,12 @@ def stage_table(sessions):
 
 
 def _tool_units(sessions):
-    """(stage, tools, signals) for every sub-agent and every main session (as `orchestrator`)."""
+    """(stage, tools, signals, split) for every sub-agent and every main session (as `orchestrator`)."""
     for sess in sessions:
         for agent in sess["agents"]:
-            yield agent["stage"], agent["tools"], agent["signals"]
-        yield ORCHESTRATOR, sess["main"]["tools"], sess["main"]["signals"]
+            yield agent["stage"], agent["tools"], agent["signals"], agent["bash_other_split"]
+        main = sess["main"]
+        yield ORCHESTRATOR, main["tools"], main["signals"], main["bash_other_split"]
 
 
 def _share(part, whole):
@@ -647,21 +745,31 @@ def _sum_types(tools, types, field):
 def tool_tables(sessions):
     """Aggregate per stage (orchestrator included): tool mix with cost shares, and rtk signals."""
     by_stage = {}
-    for stage, tools, signals in _tool_units(sessions):
+    for stage, tools, signals, split in _tool_units(sessions):
         acc = by_stage.setdefault(stage, {
             "tools": {t: {"calls": 0, "usd": 0.0} for t in (*TOOL_TYPES, NO_TOOL)},
-            "signals": dict.fromkeys(SIGNAL_KEYS, 0)})
+            "signals": dict.fromkeys(SIGNAL_KEYS, 0),
+            "other": {b: {"calls": 0, "usd": 0.0} for b in OTHER_BUCKETS},
+            "unknown": {}})
         for t, entry in tools.items():
             acc["tools"][t]["calls"] += entry["calls"]
             acc["tools"][t]["usd"] += entry["usd"]
         for k in SIGNAL_KEYS:
             acc["signals"][k] += signals[k]
+        for b, entry in split["buckets"].items():
+            acc["other"][b]["calls"] += entry["calls"]
+            acc["other"][b]["usd"] += entry["usd"]
+        for item in split["unknown_commands"]:
+            acc["unknown"][item["cmd"]] = acc["unknown"].get(item["cmd"], 0) + item["calls"]
     breakdown, rtk = [], []
     for stage, acc in by_stage.items():
         tools, sig = acc["tools"], acc["signals"]
         calls = sum(e["calls"] for e in tools.values())
         usd = sum(e["usd"] for e in tools.values())
         explore_calls, edit_calls = _sum_types(tools, EXPLORE_TYPES, "calls"), tools["edit"]["calls"]
+        other = acc["other"]
+        like_calls = edit_calls + sum(other[b]["calls"] for b in EDIT_LIKE_BUCKETS)
+        like_usd = tools["edit"]["usd"] + sum(other[b]["usd"] for b in EDIT_LIKE_BUCKETS)
         breakdown.append({
             "stage": stage,
             "calls": calls,
@@ -676,6 +784,14 @@ def tool_tables(sessions):
             "edit_cost_share": _share(tools["edit"]["usd"], usd),
             "test_cost_share": _share(tools["bash_test"]["usd"], usd),
             "explore_to_edit": round(explore_calls / edit_calls, 2) if edit_calls else None,
+            "other_buckets": {b: {"calls": e["calls"], "call_share": _share(e["calls"], calls),
+                                  "usd": round(e["usd"], 4), "cost_share": _share(e["usd"], usd)}
+                              for b, e in other.items()},
+            "edit_like_calls": like_calls,
+            "edit_like_share": _share(like_calls, calls),
+            "edit_like_cost_share": _share(like_usd, usd),
+            "explore_to_edit_like": round(explore_calls / like_calls, 2) if like_calls else None,
+            "unknown_commands": _top_unknown(acc["unknown"]),
         })
         rtk.append({
             "stage": stage,
@@ -792,6 +908,11 @@ def render_tool_sections(report):
                 if e["calls"] or e["usd"]:
                     lines.append(f"  {_clip(row['stage']):<26} {t:<12} {e['calls']:>6} {e['call_share']:>6.1%}"
                                  f" {e['usd']:>8.3f} {e['cost_share']:>6.1%}")
+                if t == "bash_other":
+                    for b, e in row["other_buckets"].items():
+                        if e["calls"] or e["usd"]:
+                            lines.append(f"  {_clip(row['stage']):<26} {'.' + b:<12} {e['calls']:>6}"
+                                         f" {e['call_share']:>6.1%} {e['usd']:>8.3f} {e['cost_share']:>6.1%}")
         lines += ["", "Explore vs edit vs test per stage (explore = read + search + bash_search + bash_read)",
                   f"  {'stage':<26} {'calls':>6} {'expl%':>6} {'edit%':>6} {'test%':>6}"
                   f" {'expl$%':>7} {'edit$%':>7} {'test$%':>7} {'expl/edit':>9}"]
@@ -801,6 +922,19 @@ def render_tool_sections(report):
                 f"  {_clip(r['stage']):<26} {r['calls']:>6} {r['explore_share']:>6.1%} {r['edit_share']:>6.1%}"
                 f" {r['test_share']:>6.1%} {r['explore_cost_share']:>7.1%} {r['edit_cost_share']:>7.1%}"
                 f" {r['test_cost_share']:>7.1%} {ratio:>9}")
+        lines += ["", "Explore vs edit-like per stage (edit-like = edit + shell_write bucket of bash_other)",
+                  f"  {'stage':<26} {'calls':>6} {'like':>5} {'like%':>6} {'like$%':>7} {'expl/like':>9}"]
+        for r in report["tool_breakdown"]:
+            ratio = "n/a" if r["explore_to_edit_like"] is None else f"{r['explore_to_edit_like']:.1f}"
+            lines.append(
+                f"  {_clip(r['stage']):<26} {r['calls']:>6} {r['edit_like_calls']:>5}"
+                f" {r['edit_like_share']:>6.1%} {r['edit_like_cost_share']:>7.1%} {ratio:>9}")
+        unknown = [r for r in report["tool_breakdown"] if r["unknown_commands"]]
+        if unknown:
+            lines += ["", "Largest unknown bash_other commands per stage (first word only)"]
+            for r in unknown:
+                lines.append(f"  {_clip(r['stage']):<26} "
+                             + ", ".join(f"{u['cmd']} ({u['calls']})" for u in r["unknown_commands"]))
     if report.get("rtk_signals"):
         lines += ["", "rtk truncation / retry signals (heuristic, suspected only)",
                   f"  {'stage':<26} {'calls':>6} {'trunc':>6} {'retry':>6} {'proxy':>6} {'same':>5}"
