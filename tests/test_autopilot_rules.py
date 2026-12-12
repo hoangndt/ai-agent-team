@@ -77,9 +77,23 @@ class AutopilotRules(unittest.TestCase):
             "the `start-ticket` Hard rules stay fully in force",
             "you NEVER write or edit files under `.ai/runs/` or `.ai/epics/`",
             "you NEVER use `next --run`",
-            "your only routing source is `python .ai/bin/ai_wrap.py next <TICKET> --json`",
-            "every `*-complete` is confirmed from `status.json`",
+            "your only routing source is `python .ai/bin/ai_run.py stage-start <TICKET> --json`",
+            "every `*-complete` is confirmed by `stage-finish` from a fresh `status.json` read",
+            "act on `confirmed`",
         ))
+
+    def test_override_table_names_driver_signals(self):
+        self.assertMarkers((
+            "`stage-start` returns `held: \"fix_round_cap\"`",
+            "`--max-fix-round` raised by one",
+            "`stage-start` returns `ran: false` and an `error`",
+            "`stage-finish` returns `confirmed: false`",
+            "`stage-start` output still not valid JSON after the rtk proxy retry",
+        ))
+
+    def test_no_stale_wrap_routing_or_dispatch_strings(self):
+        self.assertNotIn("ai_wrap.py next", self.text)
+        self.assertNotIn("cmp -s", self.text)
 
     def test_caffeinate(self):
         self.assertMarkers((

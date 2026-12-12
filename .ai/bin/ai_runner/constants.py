@@ -70,6 +70,7 @@ KNOWN_SUBCOMMANDS = frozenset({
     "ticket", "epic",
     "arch-init-prepare", "arch-init-complete",
     "arch-refresh-prepare", "arch-refresh-complete",
+    "stage-start", "stage-finish",
 })
 
 

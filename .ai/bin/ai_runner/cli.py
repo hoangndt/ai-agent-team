@@ -1,6 +1,7 @@
 """Argument parsing and the main entry point."""
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -38,6 +39,7 @@ from .routing import (
     show_epic_status, show_status,
 )
 from .autoflow import run_epic_autoflow, run_ticket_autoflow
+from .driver import stage_finish, stage_start
 
 
 def maybe_init_and_run(
@@ -150,6 +152,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Verify the drift report was written and system-overview.md is unchanged. "
         "Takes no ticket id.",
     )
+
+    p_start = sub.add_parser(
+        "stage-start",
+        help="Run the routed prepare step and print one JSON line with the dispatch info.",
+    )
+    p_start.add_argument("ticket", help="Ticket ID, e.g. TICKET-123")
+    p_start.add_argument("--json", action="store_true", help="Emit JSON (always on; accepted for clarity).")
+    p_start.add_argument(
+        "--max-fix-round",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Run nothing and report held=fix_round_cap when the routed fix step is already at round N.",
+    )
+    p_finish = sub.add_parser(
+        "stage-finish",
+        help="Run the routed complete step, confirm it from status.json and print one JSON line.",
+    )
+    p_finish.add_argument("ticket", help="Ticket ID, e.g. TICKET-123")
+    p_finish.add_argument("step", help="The complete step currently routed, e.g. review-complete")
+    p_finish.add_argument("--json", action="store_true", help="Emit JSON (always on; accepted for clarity).")
 
     p_next = sub.add_parser("next", help="Show or run the next step.")
     p_next.add_argument("ticket", help="Ticket ID, e.g. TICKET-123")
@@ -297,6 +320,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _emit(result_and_code) -> int:
+    result, code = result_and_code
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return code
+
+
 def main() -> int:
     # Positional shortcut: ai_run.py <TICKET> [inline_req]
     _positional = (
@@ -309,6 +338,7 @@ def main() -> int:
         args = parser.parse_args()
 
     started = time.time()
+    exit_code = 0
     try:
         if _positional:
             ticket_id = sys.argv[1]
@@ -373,6 +403,10 @@ def main() -> int:
             distill_complete(args.ticket)
         elif args.command == "status":
             show_status(args.ticket)
+        elif args.command == "stage-start":
+            exit_code = _emit(stage_start(args.ticket, args.max_fix_round))
+        elif args.command == "stage-finish":
+            exit_code = _emit(stage_finish(args.ticket, args.step))
         elif args.command == "arch-init-prepare":
             arch_init_prepare()
         elif args.command == "arch-init-complete":
@@ -489,4 +523,4 @@ def main() -> int:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
-    return 0
+    return exit_code

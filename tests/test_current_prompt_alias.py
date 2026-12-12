@@ -75,6 +75,22 @@ class AliasTests(unittest.TestCase):
         routing.run_named_step(TICKET, "dev-prepare")
         self.assertEqual(self.alias.read_bytes(), ai_run.dev_prompt_path(TICKET).read_bytes())
 
+    def test_stage_start_publishes_alias_and_reports_it(self):
+        code, out = run_cli("stage-start", TICKET, "--json")
+        self.assertEqual(code, 0, out)
+        info = json.loads(out)
+        self.assertEqual(info["dispatch_path"], f".ai/runs/{TICKET}/current_prompt.md")
+        self.assertEqual(info["step"], "architect-review-prepare")
+        self.assertEqual(self.alias.read_bytes(), ai_run.architect_review_prompt_path(TICKET).read_bytes())
+
+    def test_stage_finish_does_not_publish(self):
+        run_cli("stage-start", TICKET, "--json")
+        self.alias.write_text("sentinel")
+        (self.run_dir / "architect" / "architect_review.json").write_text('{"decision": "approve"}')
+        code, out = run_cli("stage-finish", TICKET, "architect-review-complete", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.alias.read_text(), "sentinel")
+
     def test_complete_and_status_do_not_publish(self):
         self.prepare("dev-prepare")
         before = self.alias.read_bytes()

@@ -118,6 +118,9 @@ from ai_runner.steps import (  # noqa: F401
     FALLBACK_MODEL_EFFORT, StepConfigError, get_step_model, load_step_models,
     preflight_step_models, step_models_path,
 )
+from ai_runner.driver import (  # noqa: F401
+    DECISION_RE, dispatch_required, fix_round, missing_outputs, route, stage_finish, stage_start,
+)
 from ai_runner.wezterm import (  # noqa: F401
     close_wezterm_pane, get_autoflow_config, spawn_ai_wezterm, wait_for_sentinel,
 )

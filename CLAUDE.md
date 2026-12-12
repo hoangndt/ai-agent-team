@@ -19,7 +19,7 @@ You (Claude) are invoked at specific stages of a ticket workflow. Each stage gen
   bin/
     ai_run.py              # Workflow runner entry point + re-export facade
     ai_runner/             # Runner implementation modules (paths, state, prompts, stages, routing, wezterm, cli)
-    ai_wrap.py             # Read-only routing sidecar for the Claude wrapper
+    ai_wrap.py             # Read-only routing sidecar for the Claude wrapper (route builder lives in ai_runner/driver.py)
   agents/
     architect.md           # Role instructions for Architect
     developer.md           # Role instructions for Developer
@@ -137,7 +137,7 @@ Use `python .ai/bin/ai_run.py next <TICKET> --run-auto` to auto-advance **and** 
 
 # 💬 Claude Slash Commands (optional wrapper)
 
-`.claude/commands/` + `.claude/agents/workflow-step*.md` let one Claude session drive the same workflow: `/create-ticket`, `/start-ticket`, `/autopilot-ticket` (unattended create + drive + commit + push, or squash-merge when no `origin`, under standing operator authority; it loads the two ticket commands and overrides only their operator questions), `/ticket-status`, `/review-pr` (standalone read-only PR/branch review via `pr-reviewer` sub-agents; no run folder), `/create-epic`, `/start-epic`, `/epic-status`. Each stage runs in a fresh sub-agent that reads the same generated prompt file; `ai_run.py` still owns state. `.ai/bin/ai_wrap.py` is a read-only helper (`next|epic-next <ID> --json`, `validate-id`). The orchestrator never edits files under `.ai/runs/` or `.ai/epics/` and never commits. The WezTerm flow above is unchanged.
+`.claude/commands/` + `.claude/agents/workflow-step*.md` let one Claude session drive the same workflow: `/create-ticket`, `/start-ticket`, `/autopilot-ticket` (unattended create + drive + commit + push, or squash-merge when no `origin`, under standing operator authority; it loads the two ticket commands and overrides only their operator questions), `/ticket-status`, `/review-pr` (standalone read-only PR/branch review via `pr-reviewer` sub-agents; no run folder), `/create-epic`, `/start-epic`, `/epic-status`. Each stage runs in a fresh sub-agent that reads the same generated prompt file; `ai_run.py` still owns state. The ticket loop makes three calls per stage: `ai_run.py stage-start <TICKET> --json [--max-fix-round N]` (route + run the prepare, prints the dispatch path), the agent dispatch, then `ai_run.py stage-finish <TICKET> <complete-step> --json` (runs and confirms the complete from a fresh `status.json` read, returns `confirmed`, review/QA `gates`, `distill`, `next`); `ai_runner/driver.py` holds both plus the shared route builder. `.ai/bin/ai_wrap.py` is a read-only helper (`next|epic-next <ID> --json`, `validate-id`). The orchestrator never edits files under `.ai/runs/` or `.ai/epics/` and never commits. The WezTerm flow above is unchanged.
 
 ---
 
