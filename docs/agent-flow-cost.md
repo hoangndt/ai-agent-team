@@ -416,6 +416,7 @@ Dev calls vary from 14 to 84 per agent across the local sessions (the "Measureme
 
 ## Data gaps
 
+- Whether a code graph or repo map cuts exploration calls is unmeasured; the baseline, estimate and a pre-agreed experiment are in `docs/code-graph-proposal.md` (recommendation: no-go for now).
 - No `/start-epic` transcript: measure the next epic run with `cost_report.py` before optimizing epics (notably the Opus steps for analysis and design).
 - The cache mechanism above is inferred. Cache-write TTL tiers differ between config directories (5-minute versus 1-hour entries in the local data); idle gaps over 5 minutes would force a full re-write for the orchestrator and are not addressed here.
 - Whether effort `medium` preserves review quality, and whether Haiku pricing and quality make QA and distill cheaper, are unmeasured.

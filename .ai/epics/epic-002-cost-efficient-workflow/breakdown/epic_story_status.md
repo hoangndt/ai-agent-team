@@ -1,7 +1,7 @@
 # Epic Story Status — EPIC-002 Cost-efficient agent workflow
 
 Epic: Lower the per-ticket cost of the ticket workflow without lowering quality
-Last updated: 2026-12-12 (US-008 done)
+Last updated: 2026-12-12 (US-009 done)
 
 ---
 
@@ -56,12 +56,12 @@ Last updated: 2026-12-12 (US-008 done)
 
 | ID | Title | Status | Branch | Report |
 |----|-------|--------|--------|--------|
-| US-009 | Code-graph proposal with go/no-go recommendation | ⬜ | — | — |
+| US-009 | Code-graph proposal with go/no-go recommendation | ✅ | `EPIC-002-US-009-code-graph-proposal` | [report](.ai/runs/EPIC-002-US-009-code-graph-proposal/dev/implementation_report.md) |
 
 ---
 
 ## Progress Summary
 
-- Done: 7 / 10
+- Done: 8 / 10
 - In progress: 0 / 10
-- Not started: 3 / 10
+- Not started: 2 / 10
