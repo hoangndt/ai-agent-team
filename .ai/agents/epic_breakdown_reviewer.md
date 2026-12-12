@@ -78,6 +78,17 @@ Severity of other findings:
 
 Tie each `high` or `medium` finding to the requirement, invariant or credible risk it concerns. Broken or missing mandatory security or financial invariants, approval gates and recovery requirements stay `high` regardless of cost.
 
+TICKET SPECIFICATION CHECK:
+
+Check every ticket file against four conditions. Report a ticket that fails one as `medium`, naming the ticket ID and the criterion number, using an existing area: `verification` for criteria 1 and 4, `coverage` for criteria 2 and 3. Do not add an area.
+
+1. Every acceptance criterion is testable (it states an observable pass condition) and at least one criterion states a failure or rejection case
+2. Scope boundaries are explicit: `## Scope` lists what changes and `## Out of Scope` lists concrete non-goals; an empty or `None` Out of Scope fails when the ticket sits next to related work
+3. No product or behavior decision that the planner has the information to settle is left to the architect: no `TBD`, `to be decided`, `architect decides`/`architect chooses`, or open either/or option. Implementation-level choices (module layout, helper names, internal structure) belong to the architect; do not flag them. A product or behavior decision the planner cannot settle is raised under QUESTIONS, which satisfies this criterion
+4. Every `## Verification` step names a concrete action (command, UI path, API call, query) and the expected observable result
+
+The planner fixes a failing criterion in place, so it never needs `block` on its own. This check is not a source of new requirements and never authorizes adding scope. It does not replace the `Acceptance Criteria describe end-to-end behavior and are testable` item below.
+
 ---
 
 ## What to produce

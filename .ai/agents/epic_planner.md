@@ -159,6 +159,17 @@ Each ticket must:
 
 Sizing is qualitative. Do not estimate durations and do not target a ticket count; judge size only by "one independently verifiable feature/outcome per ticket, spanning all needed domains".
 
+TICKET SPECIFICATION CRITERIA:
+
+Before writing each ticket, confirm all four. Each is a condition that can be checked on the ticket file:
+
+1. Every acceptance criterion is testable (it states an observable pass condition) and at least one criterion states a failure or rejection case
+2. Scope boundaries are explicit: `## Scope` lists what changes and `## Out of Scope` lists concrete non-goals; an empty or `None` Out of Scope fails when the ticket sits next to related work
+3. No product or behavior decision that you have the information to settle is left to the architect: no `TBD`, `to be decided`, `architect decides`/`architect chooses`, or open either/or option. Implementation-level choices (module layout, helper names, internal structure) belong to the architect and are not pre-decided. A product or behavior decision you cannot settle goes under QUESTIONS in the final report instead
+4. Every `## Verification` step names a concrete action (command, UI path, API call, query) and the expected observable result
+
+These criteria check the quality of work already in scope; they never authorize adding scope, tickets or requirements.
+
 Ticket filename format: `<EPIC-ID>-<STORY-ID>-<slug>.md`
 - `<EPIC-ID>` — uppercase epic identifier (e.g. `EPIC-001`)
 - `<STORY-ID>` — sequential story ID (e.g. `US-001`, `US-002`)

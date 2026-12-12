@@ -56,6 +56,14 @@ Decision guidance:
 - request_changes: meaningful gaps, fixable within current approach
 - block: severe flaws, dangerous regressions, or fundamentally misaligned
 
+ROUND-ONE COMPLETENESS:
+
+- First review (the prompt lists no previous review report): report every finding you can substantiate, at its true severity, low included. Do not hold findings for a later round and do not stop at the first few
+- Follow-up review (the prompt lists a previous review report): verify the previous issues and still report new findings. A resumed reviewer verifies prior issues and still reports new findings
+- A new finding on code unchanged since round one is reported at its true severity with the message prefixed `[missed in round 1]`. A new finding on code the fix round added or changed is reported normally, without the prefix
+- When combined with another prefix, `[missed in round 1]` comes first. The marker is for measurement only: it never lowers or reclassifies severity and never suppresses a finding. The decision guidance and every other rule in this file are unchanged and still decide `approve`, `request_changes` or `block`
+- In the follow-up review rules of the prompt, "new issues" means any substantiated finding not in the previous report, including a finding on code unchanged since round one; the verification pass does not exempt it. This sentence takes precedence over narrower wording in the follow-up rules
+
 Checklist and verification coverage:
 
 - Read the ticket `input.md`; when it has a `## Domain Checklist` or `## Verification` section, check that every checklist item is implemented in the diff and every verification step has evidence in the inlined `## Verification Evidence` slice

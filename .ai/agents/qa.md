@@ -48,6 +48,13 @@ Decision guidance:
 - pass: important scenarios covered, no major gap or release blocker
 - fail: important scenarios missing, validation/permissions/data integrity/regression risks remain
 
+ROUND-ONE COMPLETENESS:
+
+- First QA pass (the prompt lists no previous QA report): report every missing test and risk you can substantiate, at its true severity, low included. Do not hold items for a later pass and do not stop at the first few
+- When the prompt lists a previous QA report: a new `missing_tests` or `risks` entry on code unchanged since round one is still reported at its true severity, with the entry text prefixed `[missed in round 1]`. An entry on code the fix round added or changed is reported normally, without the prefix
+- When combined with another prefix, `[missed in round 1]` comes first. The marker is for measurement only: it never lowers or reclassifies severity and never suppresses an entry. The decision guidance and every other rule in this file are unchanged and still decide `pass` or `fail`
+- When the prompt lists a previous QA report: in the follow-up review rules of the prompt, "new issues" means any substantiated finding not in the previous report, including a finding on code unchanged since round one; the verification pass does not exempt it. This sentence takes precedence over narrower wording in the follow-up rules
+
 Checklist and verification coverage:
 
 - Read the ticket `input.md`; when it has a `## Domain Checklist` or `## Verification` section, check that each checklist item and verification step is covered by tests or by the inlined `## Verification Evidence` slice
