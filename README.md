@@ -180,12 +180,14 @@ Shortcut/Jira MCP tools are discovered at runtime; if missing or failing, the co
 |---|---|
 | Architect | `architect/task_spec.md`, `design_note.md`, `acceptance_criteria.md`, `assumptions.md` |
 | Architect Review | `architect/architect_review.json` (`approve` / `request_changes` / `block`; rejection loops through architect fix) |
-| Developer | code in the repo + `dev/implementation_report.md` |
-| Reviewer | `review/review_report.json` (`approve` / `request_changes` / `block`) |
+| Developer | code in the repo + `dev/implementation_report.md` (must contain `## Verification Evidence` with neutral facts only and `## Architecture Impact`; `dev-complete` fails without them) |
+| Reviewer | `review/review_report.json` (`approve` / `request_changes` / `block`); sees a neutral input set only (see below) |
 | QA | `qa/qa_report.json` (`pass` / `fail`) |
 | Distill | refreshes the vault `system-overview.md` + `modules/<domain>.md`; skipped when the Developer's `## Architecture Impact` is `none` |
 
-The ticket is done when review is `approve`, QA is `pass`, and distill completes or is skipped (`qa-complete` records `distill_skipped` in `status.json` when `## Architecture Impact` is `none`). If review requests changes or QA fails, the pipeline enters a fix loop: the Developer fixes and **appends** a `## Fix Round N` section to `implementation_report.md`, then review and QA run again (cap of two rounds per gate before it asks you).
+The ticket is done when review is `approve`, QA is `pass`, and distill completes or is skipped (`qa-complete` records `distill_skipped` in `status.json` when `## Architecture Impact` is `none`). If review requests changes or QA fails, the pipeline enters a fix loop: the Developer fixes, **appends** a `## Fix Round N` section to `implementation_report.md` and updates `## Verification Evidence` in place, then review and QA run again (cap of two rounds per gate before it asks you).
+
+**Reviewer independence.** Review and QA prompts list the same neutral inputs: the architect's task spec, acceptance criteria and assumptions, the ticket `input.md`, `review/test_results.md`, and the git diff against the base branch. The runner inlines only the `## Verification Evidence` and `## Architecture Impact` slices of the implementation report and does not list the report, the design note, the architect review or the dev/architect prompts, so the reviewer judges the diff against the criteria and not the developer's reasoning. A report without `## Verification Evidence` (written before this rule) falls back to listing the whole report with a warning. The rule is prompt-level; the runner does not stop an agent from opening other files.
 
 **Commits.** The runner and the interactive orchestrators never run `git add/commit/push` (only `/autopilot-ticket` Finalize does). The Developer prompt itself tells the Developer agent to commit code (never `.ai/` files) to a ticket branch; review everything with `git diff` / `git log` before merging.
 

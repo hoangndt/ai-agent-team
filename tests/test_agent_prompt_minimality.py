@@ -27,12 +27,12 @@ MARKERS = {
     "epic_planner": ["OUTCOME-FIRST STORY BREAKDOWN", "BACKLOG REDUCTION PASS",
                      "DEPENDENCY DISCIPLINE", "SCOPE PRESERVATION"],
     "epic_breakdown_reviewer": ["NECESSITY-FIRST BREAKDOWN REVIEW"],
-    "architect": ["ASSUMPTION DISCIPLINE", "FILES TO TOUCH MAP"],
-    "architect_reviewer": ["TICKET DESIGN REVIEW SCOPE", "FILES TO TOUCH MAP CHECK"],
+    "architect": ["ASSUMPTION DISCIPLINE", "FILES TO TOUCH MAP", "CONTEXT PACK"],
+    "architect_reviewer": ["TICKET DESIGN REVIEW SCOPE", "FILES TO TOUCH MAP CHECK", "CONTEXT PACK CHECK"],
     "developer": ["IMPLEMENTATION MINIMALITY", "FILES TO TOUCH MAP"],
     "distiller": ["ADR NECESSITY RULE"],
 }
-UNCHANGED_ROLES = ("arch_init", "reviewer", "qa")
+UNCHANGED_ROLES = ("arch_init",)
 REVIEWERS = ("epic_analysis_reviewer", "epic_reviewer", "epic_breakdown_reviewer", "architect_reviewer")
 PRODUCERS = ("epic_analyst", "epic_designer", "epic_planner", "architect")
 JSON_REVIEWERS = REVIEWERS

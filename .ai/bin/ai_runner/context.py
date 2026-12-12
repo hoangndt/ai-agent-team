@@ -62,6 +62,22 @@ def ensure_section_present(path: Path, heading: str, stage: str, ticket: str) ->
         raise ValueError(msg)
 
 
+def section_body(text: str, heading: str) -> Optional[str]:
+    """Stripped body of a `#`/`##` section, None when the heading is absent."""
+    heading_re = re.compile(r"^" + re.escape(heading) + r"\s*$")
+    next_heading_re = re.compile(r"^#{1,2}\s")
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if heading_re.match(line):
+            body = []
+            for nxt in lines[i + 1:]:
+                if next_heading_re.match(nxt):
+                    break
+                body.append(nxt)
+            return "\n".join(body).strip()
+    return None
+
+
 def get_ticket_domain(ticket: str) -> str:
     s = load_status(ticket)
     if s.get("domain"):

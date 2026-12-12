@@ -1,8 +1,8 @@
 ---
 id: ADR-007
-status: proposed
+status: accepted
 epic: epic-002-cost-efficient-workflow
-tickets: []
+tickets: [EPIC-002-US-004-reviewer-independence-and-context-pack]
 supersedes: ""
 ---
 

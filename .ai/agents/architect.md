@@ -28,7 +28,7 @@ Output expectations by file:
 
 2. design_note.md
 
-- `## Files To Touch` section first (see FILES TO TOUCH MAP)
+- `## Files To Touch` section first, then `## Context Pack` (see FILES TO TOUCH MAP and CONTEXT PACK)
 - Proposed implementation approach
 - Main flow
 - Data/API considerations
@@ -64,6 +64,13 @@ FILES TO TOUCH MAP:
 - Derive it from files already read while writing the design; do not run an extra exploration pass to fill it. Mark any path or symbol you did not inspect as `unverified` rather than guessing
 - List only what the Developer needs to start; a trivial ticket gets one or two lines
 - `task_spec.md` keeps module-level scope; the map keeps file/symbol-level detail. Do not copy the impacted-files list from `task_spec.md`, and keep approach, data flow and trade-offs in the other sections
+
+CONTEXT PACK:
+
+- `design_note.md` has a `## Context Pack` section right after `## Files To Touch`, with three subsections so the Developer explores less: `### Key Signatures` (function/class signatures the change touches or calls), `### Patterns To Reuse` (existing helpers, conventions, call shapes to copy), `### Rejected Options` (alternatives considered and why they lose)
+- Fill it from files already read while writing the design; do not run an extra exploration pass. Mark any signature you did not inspect as `unverified`
+- Keep it compact; a trivial ticket may omit the pack
+- Rejected options live only here: they never go to the reviewer or QA
 
 Avoid duplication across the 4 files: state each fact once and cross-reference it from the others.
 
