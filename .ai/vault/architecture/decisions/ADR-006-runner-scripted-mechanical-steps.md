@@ -1,8 +1,8 @@
 ---
 id: ADR-006
-status: proposed
+status: accepted
 epic: epic-002-cost-efficient-workflow
-tickets: []
+tickets: [EPIC-002-US-002-skip-distill-when-no-architecture-impact]
 supersedes: ""
 ---
 

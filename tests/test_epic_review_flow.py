@@ -251,7 +251,7 @@ class ReviewPrepareTests(EpicProject):
         self.write_analysis()
         self.write_design()
         self.write_breakdown()
-        (ai_run.RUNS / f"{EPIC}-EPIC-001-US-001-one").mkdir(parents=True)
+        (ai_run.RUNS / f"EPIC-001-US-001-one").mkdir(parents=True)
         out = quiet(ai_run.epic_breakdown_review_prepare, EPIC)
         self.assertIn("[WARN] 1 ticket run(s) already seeded", out)
         self.assertTrue(ai_run.epic_breakdown_review_prompt_path(EPIC).exists())
@@ -313,13 +313,13 @@ class FixTests(EpicProject):
         self.write_analysis()
         self.write_design()
         self.write_breakdown()
-        (ai_run.RUNS / f"{EPIC}-EPIC-001-US-001-one").mkdir(parents=True)
+        (ai_run.RUNS / f"EPIC-001-US-001-one").mkdir(parents=True)
         self.write_review("breakdown", "request_changes")
         out = quiet(ai_run.epic_breakdown_fix_prepare, EPIC)
         self.assertIn("[WARN] 1 ticket run(s) already seeded", out)
         prompt = ai_run.epic_breakdown_fix_prompt_path(EPIC).read_text()
         self.assertIn("QUESTIONS", prompt)
-        self.assertIn(f"{EPIC}-EPIC-001-US-001-one", prompt)
+        self.assertIn(f"EPIC-001-US-001-one", prompt)
         self.assertIn("## Verification", prompt)
 
     def test_analysis_fix_complete(self):
@@ -555,24 +555,29 @@ class GenerateTicketsTests(EpicProject):
         })
         out = self.gen()
         self.assertIn("[WARN] EPIC-001-US-003-unknown: unknown domain 'mobile' dropped", out)
-        multi = self.run_status(f"{EPIC}-EPIC-001-US-001-multi")
+        multi = self.run_status(f"EPIC-001-US-001-multi")
         self.assertEqual((multi["domain"], multi["domains"]), ("backend", ["backend", "frontend"]))
-        single = self.run_status(f"{EPIC}-EPIC-001-US-002-single")
+        single = self.run_status(f"EPIC-001-US-002-single")
         self.assertEqual(single["domain"], "frontend")
         self.assertNotIn("domains", single)
-        self.assertEqual(self.run_status(f"{EPIC}-EPIC-001-US-003-unknown")["domain"], "data")
-        self.assertEqual(self.run_status(f"{EPIC}-EPIC-001-US-004-none")["domain"], "backend")
+        self.assertEqual(self.run_status(f"EPIC-001-US-003-unknown")["domain"], "data")
+        self.assertEqual(self.run_status(f"EPIC-001-US-004-none")["domain"], "backend")
+
+    def test_run_id_is_stem_when_prefixed_else_epic_prefixed(self):
+        from ai_runner.epic_breakdown_checks import ticket_run_id
+        self.assertEqual(ticket_run_id("epic-001-long-slug", "EPIC-001-US-001-one"), "EPIC-001-US-001-one")
+        self.assertEqual(ticket_run_id("EPIC-001", "US-001-one"), "EPIC-001-US-001-one")
 
     def test_gate(self):
         self.write_breakdown()
         self.assertIn("[WARN] no breakdown review recorded", self.gen())
-        shutil.rmtree(ai_run.RUNS / f"{EPIC}-EPIC-001-US-001-one")
+        shutil.rmtree(ai_run.RUNS / f"EPIC-001-US-001-one")
         self.write_review("breakdown", "request_changes")
         self.assertEqual(self.run_gen_exit(), 1)
-        self.assertFalse((ai_run.RUNS / f"{EPIC}-EPIC-001-US-001-one").exists())
+        self.assertFalse((ai_run.RUNS / f"EPIC-001-US-001-one").exists())
         self.write_review("breakdown", "approve")
         self.gen()
-        self.assertTrue((ai_run.RUNS / f"{EPIC}-EPIC-001-US-001-one").exists())
+        self.assertTrue((ai_run.RUNS / f"EPIC-001-US-001-one").exists())
 
     def test_mid_fix_blocks(self):
         self.write_analysis()
@@ -598,7 +603,7 @@ class GenerateTicketsTests(EpicProject):
         ticket.write_text(ticket.read_text() + "\nmore\n")
         out = self.gen()
         self.assertIn("[STALE] EPIC-001-US-001-one", out)
-        self.assertNotIn("more", ai_run.input_file(f"{EPIC}-EPIC-001-US-001-one").read_text())
+        self.assertNotIn("more", ai_run.input_file(f"EPIC-001-US-001-one").read_text())
 
 
 class MultiDomainPromptTests(EpicProject):

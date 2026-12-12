@@ -273,7 +273,8 @@ def current_outcome(ticket: str) -> Dict[str, Optional[str]]:
 
 def next_action(ticket: str) -> str:
     outcome = current_outcome(ticket)
-    current_stage = load_status(ticket).get("current_stage", "")
+    status = load_status(ticket)
+    current_stage = status.get("current_stage", "")
 
     # Architect
     if not task_spec_path(ticket).exists() or not read(task_spec_path(ticket)).strip():
@@ -378,6 +379,11 @@ def next_action(ticket: str) -> str:
             # so nothing else here could reliably distinguish "disabled" from "not yet
             # started" without this check running first.
             if vault_root() is None:
+                return "done"
+
+            # Rule 0b: qa_complete skipped distill (architecture impact none). Not
+            # applied once distill_prepare has run, so a manual distill is not stranded.
+            if status.get("distill_skipped") and current_stage != "distill_prepare":
                 return "done"
 
             # Rule 1: prompt just built, waiting on distill-complete.

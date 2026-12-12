@@ -112,7 +112,7 @@ A **verification request** is a paused item in which a sub-agent asks the operat
 
 ## Finalize (git)
 
-Runs only after `start-ticket` reached `kind == done` and Confirm passed (review approve, QA pass, distill done).
+Runs only after `start-ticket` reached `kind == done` and Confirm passed (review approve, QA pass, distill done or skipped).
 
 **Idempotent on re-entry** (for example after the operator fixed a guard or hook ping and re-ran `/autopilot-ticket <source>`): on every entry re-derive the state from `git branch --show-current` and `git status --porcelain`, never from memory of an earlier attempt. Skip the step 4 commit when nothing is staged; in local mode skip the checkout and squash when `git rev-list <base>..<branch>` is empty (the branch has no commits that are not reachable from `<base>`) or the repo is already on `<base>`, and skip the squash commit when nothing is staged after the squash; in push mode re-running the plain push is harmless (`Everything up-to-date`). A resume therefore cannot double-commit or fail on an empty squash.
 

@@ -11,11 +11,15 @@ from .paths import (
     qa_prompt_path, qa_report_path, review_fix_context_path, review_prompt_path,
     review_report_path, task_spec_path,
 )
+from .paths import now
 from .state import (
-    complete_stage, fail_stage, get_base_branch, read, set_artifact, set_runner,
-    update_stage, write,
+    complete_stage, fail_stage, get_base_branch, load_status, read, save_status,
+    set_artifact, set_runner, update_stage, write,
 )
-from .context import ensure_non_empty_files, ensure_section_present, file_ref_list
+from .context import (
+    ensure_non_empty_files, ensure_section_present, file_ref_list, vault_root,
+)
+from .distill_stages import architecture_impact_is_none
 from .prompts import build_fix_context, build_qa_fix_context, build_role_prompt
 
 
@@ -464,7 +468,22 @@ def qa_complete(ticket: str) -> None:
     build_qa_fix_context(ticket)
 
     decision = parsed.get("decision", "unknown")
-    complete_stage(ticket, "qa_complete", f"QA decision: {decision}")
+    skip = (
+        decision == "pass"
+        and vault_root() is not None
+        and architecture_impact_is_none(ticket)
+    )
+    status = load_status(ticket)
+    if skip:
+        status["distill_skipped"] = {"reason": "architecture impact none"}
+    else:
+        status.pop("distill_skipped", None)
+    status["updated_at"] = now()
+    save_status(ticket, status)
+    note = f"QA decision: {decision}"
+    if skip:
+        note += "; distill skipped: architecture impact none"
+    complete_stage(ticket, "qa_complete", note)
     print(f"[OK] QA file verified for {ticket} ({decision})")
 
     # Deliberately NOT auto-calling distill_prepare here: next_action (in

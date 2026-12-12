@@ -81,8 +81,8 @@ from ai_runner.dev_qa_stages import (  # noqa: F401
     review_complete, review_prepare,
 )
 from ai_runner.distill_stages import (  # noqa: F401
-    distill_complete, distill_prepare, _distill_retry_state,
-    _extract_architecture_impact, _largest_sections, _set_distill_retry_state,
+    architecture_impact_is_none, distill_complete, distill_prepare, _distill_retry_state,
+    _architecture_impact_body, _extract_architecture_impact, _impact_body_is_none, _largest_sections, _set_distill_retry_state,
     _stage_completed_in_history, _write_vault_cap_exceeded,
 )
 from ai_runner.arch_stages import (  # noqa: F401

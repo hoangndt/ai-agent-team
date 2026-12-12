@@ -113,9 +113,10 @@ from `status.json` history (cap 2, then ask operator).
 - `/autopilot-ticket` is the only wrapper path that commits/auto-resolves gate items (Finalize only, after Confirm; never force-push (single plain Finalize push to `origin` only)/`--no-verify`/`reset --hard`/branch deletion; `.ai/runs/` never committed; cap 2 per stage, escalate by default). `CLAUDE_MANAGED_FILES` = 12.
 - `current_prompt.md` alias: runner-only writer (ticket `*-prepare`, not epics/`*-complete`/`arch-*`); `/start-ticket` (and autopilot) dispatch via it guarded by `cmp -s` vs `prompt_path`, `/start-epic` keeps stage path; resumed agents (SendMessage) use the stage path + re-read sentence, else they skip the re-read; completion still confirmed from `status.json`.
 - Multi-domain tickets: distill refreshes only the primary domain's module doc.
+- `status: current` (ADR-006, distill skip): `qa_complete` uses `distill_stages.architecture_impact_is_none` on the implementation report's `## Architecture Impact`; strictly `none` writes `status.json` `distill_skipped` `{"reason": ...}` and `routing.next_action` Rule 0b returns `done` (after vault-disabled Rule 0); otherwise it clears the field. Absent/mixed/malformed/missing impact runs distill. Wrapper commands treat a skipped distill as done.
 
 ## Planned (epic-002-cost-efficient-workflow)
 
 - `status: planned` (ADR-005) — `ai_runner/driver.py` `stage-start`/`stage-finish`; `/start-ticket` loop rewritten around them; route builder moves out of `ai_wrap.py`.
-- `status: planned` (ADR-006) — scripted `test_command` run in `review_prepare` (`review/test_results.md`); distill skip decided in `qa_complete` (`status.json` `distill_skipped`).
+- `status: planned` (ADR-006, part) — scripted `test_command` run in `review_prepare` (`review/test_results.md`).
 - `status: planned` (ADR-007) — `## Verification Evidence` check in `dev_complete`/`dev_fix_complete`; neutral report slice in review/QA prompts.
