@@ -50,6 +50,7 @@ This file contains only overrides, the delegated-decision policy, the verificati
 | `*-complete` non-zero or Confirm mismatch (`stage-finish` returns `confirmed: false`) | One "re-dispatch sub-agent then complete" attempt; then ping. |
 | Resume case 4(b) with `missing_outputs == []` (content failure) | Ping (needs judgement). |
 | Distill `[BLOCK]` or a second `distill_prepare` | Ping (the operator trims `system-overview.md`). |
+| Fix-round resume (`dev-fix-prepare`, `architect-fix-prepare`) cannot SendMessage: SendMessage unavailable, SendMessage errors or the agent id is unknown | Fresh Agent fallback on `j.dispatch_path`; not a ping and it does not consume the single sub-agent retry. |
 | Report gate PAUSED | Delegated gate policy below instead of the operator question. |
 | Report gate MALFORMED | Re-dispatch once for a proper report; then ping. |
 | create-ticket ambiguity, missing MCP, failing MCP | Ping. |
@@ -71,6 +72,10 @@ You ask the operator via AskUserQuestion ONLY in the cases below. This list is e
 10. Finalize: detached HEAD, a missing base branch (local mode), a staged-path guard hit, a merge conflict, a hook failure, a failing checkout, or a rejected or failing push (push mode).
 
 Each ping states what failed, the current state, and your recommendation. Caffeinate stays held while the ping waits (the `-t` cap bounds it); after the answer, continue.
+
+## Fix-round resume (inherited from start-ticket, restated)
+
+The loaded `start-ticket` Resume policy applies unchanged. In autopilot: `dev-fix-prepare` and `architect-fix-prepare` MUST resume the agent that produced the stage via SendMessage with the stage-path resume dispatch (the alias is never used for SendMessage); the three fresh-agent fallbacks are SendMessage unavailable, agent id unknown (new session after a crash) and SendMessage errors. A follow-up `architect-review-prepare` / `review-prepare` resumes the previous reviewer only if `reviewer_idle_s < resume.reviewer_idle_seconds` (default 270), else a fresh reviewer; a resumed code reviewer stays under the reviewer-input rule (no implementation report or design note forwarded). QA is always fresh. The Report gate runs on every resumed agent's return.
 
 ## Delegated gate policy (replaces the operator choice in the Report gate)
 

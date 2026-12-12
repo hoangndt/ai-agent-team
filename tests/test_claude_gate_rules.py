@@ -205,6 +205,45 @@ class DispatchAliasRules(unittest.TestCase):
         self.assertIn("The alias is for NEW agents", t)
         self.assertIn("stage-path resume dispatch", t)
 
+    def test_resume_policy_must_and_fallbacks(self):
+        t = self.start_ticket()
+        for marker in (
+            "## Resume policy",
+            "**MUST resume on `architect-fix-prepare` and `dev-fix-prepare`.**",
+            "SendMessage to the agent that produced the stage being fixed",
+            "with the stage-path resume dispatch from Dispatch, never the alias",
+            "when SendMessage is unavailable, the agent id is unknown (new session after a crash), or SendMessage errors",
+            "Never write ids under `.ai/runs/`",
+            "The alias is never used for SendMessage.",
+        ):
+            self.assertIn(marker, t, marker)
+
+    def test_resume_policy_reviewer_threshold_and_qa(self):
+        t = self.start_ticket()
+        for marker in (
+            "`resume.reviewer_idle_seconds`",
+            "absent, non-numeric, boolean or negative = 270",
+            "only if its id is known and `j.reviewer_idle_s < resume.reviewer_idle_seconds`",
+            "forward no implementation report, design note or fix narrative",
+            "**QA is always fresh**",
+            "Revert rule (measured)",
+            "exceeds the fresh dev-fix baseline on two tickets",
+        ):
+            self.assertIn(marker, t, marker)
+
+    def test_reviewer_idle_s_documented_and_absolute_new_agent_rule_gone(self):
+        t = self.start_ticket()
+        self.assertNotIn("reserved; ignore it", t)
+        self.assertNotIn("reviewers and QA always get a fresh agent", t)
+        self.assertNotIn("Every stage gets a NEW agent (independent Architect/Developer/Reviewer/QA). If", t)
+        self.assertIn("whole number of seconds only on a follow-up", t)
+        self.assertIn("Run this immediately after EVERY Agent/SendMessage return", t)
+
+    def test_epic_command_has_no_resume_policy(self):
+        t = (ROOT / ".claude/commands/start-epic.md").read_text()
+        self.assertNotIn("Resume policy", t)
+        self.assertNotIn("reviewer_idle_s", t)
+
     def test_start_ticket_runs_the_driver(self):
         t = self.start_ticket()
         for marker in (
