@@ -130,6 +130,14 @@ def review_report_path(ticket: str) -> Path:
     return review_dir(ticket) / "review_report.json"
 
 
+def test_results_path(ticket: str) -> Path:
+    return review_dir(ticket) / "test_results.md"
+
+
+def test_output_log_path(ticket: str) -> Path:
+    return review_dir(ticket) / "test_output.log"
+
+
 def qa_prompt_path(ticket: str) -> Path:
     return qa_dir(ticket) / "qa_prompt.md"
 

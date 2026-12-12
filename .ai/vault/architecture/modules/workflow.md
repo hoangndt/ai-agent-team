@@ -10,7 +10,7 @@ generation for every agent role, output verification, and stage routing. Everyth
 
 - `.ai/bin/ai_run.py` — CLI entry point + re-export facade (`main`); no logic (ADR-002).
 - `.ai/bin/ai_runner/` — logic package: constants, paths, state, context, prompts, stage modules
-  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers), steps, routing, wezterm, autoflow, cli.
+  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `test_run` = scripted review test run, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers), steps, routing, wezterm, autoflow, cli.
 - `.ai/step_models.json` — project-owned per-`*-prepare`-step model/effort; scaffolded by `install.py`
   from `.ai/templates/step_models.template.json`; read by `get_step_model` (`ai_runner/steps.py`).
 - `.ai/agents/*.md` — role instruction files (architect, architect_reviewer, developer, reviewer,
@@ -114,9 +114,9 @@ from `status.json` history (cap 2, then ask operator).
 - `current_prompt.md` alias: runner-only writer (ticket `*-prepare`, not epics/`*-complete`/`arch-*`); `/start-ticket` (and autopilot) dispatch via it guarded by `cmp -s` vs `prompt_path`, `/start-epic` keeps stage path; resumed agents (SendMessage) use the stage path + re-read sentence, else they skip the re-read; completion still confirmed from `status.json`.
 - Multi-domain tickets: distill refreshes only the primary domain's module doc.
 - `status: current` (ADR-006, distill skip): `qa_complete` uses `distill_stages.architecture_impact_is_none` on the implementation report's `## Architecture Impact`; strictly `none` writes `status.json` `distill_skipped` `{"reason": ...}` and `routing.next_action` Rule 0b returns `done` (after vault-disabled Rule 0); otherwise it clears the field. Absent/mixed/malformed/missing impact runs distill. Wrapper commands treat a skipped distill as done.
+- `status: current` (ADR-006, scripted test run): `review_prepare` calls `test_run.run_review_tests` (optional `domains.<d>.test_command` / `test_timeout_seconds`, fixed total budget, commands de-duplicated across the ticket's domains) and writes `review/test_results.md` + `review/test_output.log`; evidence only, never fails the stage or changes routing. `qa_prepare` references the artifact without re-running and warns on a stale `head`.
 
 ## Planned (epic-002-cost-efficient-workflow)
 
 - `status: planned` (ADR-005) — `ai_runner/driver.py` `stage-start`/`stage-finish`; `/start-ticket` loop rewritten around them; route builder moves out of `ai_wrap.py`.
-- `status: planned` (ADR-006, part) — scripted `test_command` run in `review_prepare` (`review/test_results.md`).
 - `status: planned` (ADR-007) — `## Verification Evidence` check in `dev_complete`/`dev_fix_complete`; neutral report slice in review/QA prompts.

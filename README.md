@@ -104,6 +104,10 @@ cd /path/to/my-project
 | `vault.enabled` / `vault.path` | architecture vault on/off (default on, `.ai/vault`) |
 | `domains.<name>.paths` | code paths of a domain, shown in prompt context |
 | `domains.<name>.skills.<role>` | skill files injected into that role's prompt; roles: `architect`, `developer`, `reviewer`, `qa` |
+| `domains.<name>.test_command` (optional) | shell command `review-prepare` runs from the repo root; result goes to `review/test_results.md` (+ `review/test_output.log`) for the reviewer and QA. Absent = `skipped` |
+| `domains.<name>.test_timeout_seconds` (optional) | per-command timeout, default 300 |
+
+Test evidence is advisory: a failing, timed-out or skipped run never blocks `review-prepare` or changes routing. One `review-prepare` runs each listed domain's distinct command once under a fixed total budget of 540 seconds (not configurable); commands cut by the budget are recorded `timeout`, later ones `skipped`. `test_command` runs through the shell with your user's privileges, so treat `project_config.json` like any repo script and do not put untrusted commands in it.
 
 Optional skills (coding conventions, test rules) are markdown files injected verbatim into role prompts: install a starter set with `--with-skills <profile>`, or write `.ai/skills/<domain>/<skill>/SKILL.md` and list it under `domains.<domain>.skills.<role>`. See `examples/*/project_config.json` for full examples.
 
