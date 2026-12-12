@@ -1,7 +1,7 @@
 # Epic Story Status — EPIC-002 Cost-efficient agent workflow
 
 Epic: Lower the per-ticket cost of the ticket workflow without lowering quality
-Last updated: 2026-12-11 (initial breakdown)
+Last updated: 2026-12-12 (US-001 done)
 
 ---
 
@@ -19,7 +19,7 @@ Last updated: 2026-12-11 (initial breakdown)
 
 | ID | Title | Status | Branch | Report |
 |----|-------|--------|--------|--------|
-| US-001 | Record the cost baseline and measurement procedures | ⬜ | — | — |
+| US-001 | Record the cost baseline and measurement procedures | ✅ | `EPIC-002-US-001-record-cost-baseline` | [report](.ai/runs/EPIC-002-US-001-record-cost-baseline/dev/implementation_report.md) |
 | US-010 | Measure the epic result against the baseline | ⬜ | — | — |
 
 ---
@@ -62,6 +62,6 @@ Last updated: 2026-12-11 (initial breakdown)
 
 ## Progress Summary
 
-- Done: 0 / 10
+- Done: 1 / 10
 - In progress: 0 / 10
-- Not started: 10 / 10
+- Not started: 9 / 10

@@ -199,6 +199,219 @@ python .ai/bin/cost_report.py --projects-dir ~/.claude/projects/<cwd-with-slashe
 python .ai/bin/cost_report.py --projects-dir <dir> --json | python -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d["rtk_signals"], indent=1))'
 ```
 
+## Epic-002 baseline (mi-portal sample, workflow version before the alias and the map)
+
+Baseline for the cost-efficient-workflow epic, recorded 2026-12-12. Every later ticket of the epic states its change as a percentage against the figures below and re-measures with the procedures below. All figures are local, uncommitted data (Claude transcripts and `.ai/runs` of the mi-portal project, read only), not reproducible in CI, and will move if the local session set changes. Estimated USD uses the fitted rates described in "Method and caveats" (about 25% per-session error): shares and ratios are comparable between runs, absolute USD per agent is not; per-session USD is the `cost-state` ground truth.
+
+**Workflow-version label (applies to every figure unless marked otherwise):** "before the `current_prompt.md` alias and the files-to-touch map", mi-portal tickets run 2026-10-13 to 2026-11-26. The youtube US-010/US-011 figures in "Baselines before the files-to-touch map" are supporting evidence from a later workflow version, not baseline.
+
+### Step 1 (shared by every mi-portal procedure): the session set
+
+The 28 ticket sessions are not listed anywhere; this rule selects them. Run `cost_report.py --json` on both mi-portal transcript directories (the project was driven from two Claude config directories), keep sessions with a non-zero `total_cost_usd` and at least one agent whose `stage` is `qa_prompt`, and de-duplicate by session id across the two directories.
+
+```bash
+MI=-Users-hoangtuan-Desktop-Projects-FSOFT-NRC-mi-portal
+for c in .claude-emma .claude; do
+  python3 .ai/bin/cost_report.py --projects-dir ~/$c/projects/$MI --json > "${TMPDIR:-/tmp}/mi-${c#.}.json"
+done
+python3 - "${TMPDIR:-/tmp}"/mi-claude-emma.json "${TMPDIR:-/tmp}"/mi-claude.json <<'PY'
+import json, statistics as st, sys
+seen = {}
+for f in sys.argv[1:]:
+    for s in json.load(open(f))["sessions"]:
+        if not s["total_cost_usd"] or not any(a["stage"] == "qa_prompt" for a in s["agents"]):
+            continue
+        seen.setdefault(s["session"], s)
+S = list(seen.values())
+costs = [s["total_cost_usd"] for s in S]
+print("sessions", len(S), "mean %.2f median %.2f min %.2f max %.2f sum %.2f" % (st.mean(costs), st.median(costs), min(costs), max(costs), sum(costs)))
+n_pp = [sum(a["stage"].endswith("_prompt") for a in s["agents"]) for s in S]
+print("prompt agents per ticket mean %.1f min %d max %d total %d" % (st.mean(n_pp), min(n_pp), max(n_pp), sum(n_pp)))
+main = sum(s["main"]["est_usd"] for s in S)
+mc = [s["main"]["calls"] for s in S]
+print("orchestrator %.2f USD = %.1f%% of session cost; calls per ticket mean %.0f median %.0f min %d max %d" % (main, 100 * main / sum(costs), st.mean(mc), st.median(mc), min(mc), max(mc)))
+qa = [a for s in S for a in s["agents"] if a["stage"] == "qa_prompt"]
+print("QA agents", len(qa), "QA share of ticket %.2f%%" % (100 * sum(a["est_usd"] for a in qa) / sum(costs)))
+fc = [(a["first_call_cache_write"] * 3 + a["first_call_cache_read"] * 0.063) / 1e6 / a["est_usd"] for a in qa]
+print("QA first-call share of own USD median %.1f%% mean %.1f%% agents at or above 50%%: %d" % (100 * st.median(fc), 100 * st.mean(fc), sum(x >= .5 for x in fc)))
+dev = [a for s in S for a in s["agents"] if a["stage"] == "dev_prompt"]
+t = lambda k: sum(a["tools"][k]["calls"] for a in dev)
+tc = sum(a["tool_calls"] for a in dev)
+ex = sum(t(k) for k in ("read", "search", "bash_search", "bash_read"))
+print("dev agents", len(dev), "tool calls", tc, "explore %.1f%% edit %.1f%% explore/edit %.1f" % (100 * ex / tc, 100 * t("edit") / tc, ex / t("edit")))
+print("dev calls per agent min %d max %d" % (min(a["calls"] for a in dev), max(a["calls"] for a in dev)))
+ag = [a for s in S for a in s["agents"] if a["stage"].endswith("_prompt")]
+print("fresh first call over %d prompt agents: cache_write median %.1fk cache_read median %.1fk" % (len(ag), st.median(a["first_call_cache_write"] for a in ag) / 1e3, st.median(a["first_call_cache_read"] for a in ag) / 1e3))
+PY
+```
+
+Output on 2026-12-12 (the figures used in every table below):
+
+```
+sessions 28 mean 9.32 median 9.38 min 3.74 max 21.18 sum 260.92
+prompt agents per ticket mean 7.7 min 6 max 12 total 216
+orchestrator 50.43 USD = 19.3% of session cost; calls per ticket mean 93 median 90 min 50 max 170
+QA agents 30 QA share of ticket 2.55%
+QA first-call share of own USD median 26.4% mean 27.9% agents at or above 50%: 1
+dev agents 30 tool calls 1641 explore 44.7% edit 3.5% explore/edit 12.9
+dev calls per agent min 7 max 127
+fresh first call over 216 prompt agents: cache_write median 18.3k cache_read median 18.9k
+```
+
+A run of the epic analysis ("Evidence from mi-portal", `.ai/epics/epic-002-cost-efficient-workflow/analysis/epic_analysis.md`) quotes the same figures; the one difference is called out under SC-3.
+
+### Baseline table (SC-1 to SC-7)
+
+Source column: repo, session set and the command or file that yields the figure. "Set" = the 28-session mi-portal set from Step 1.
+
+| SC | Baseline (mi-portal, before the alias and the map) | Source | Version label |
+|---|---|---|---|
+| SC-1 Total USD per ticket | mean 9.32, median 9.38 USD per ticket session, 28 sessions, range 3.74-21.18 (sum 260.92). Supporting evidence, not baseline: youtube US-010 4.96, US-011 6.69 (existing table above) | mi-portal, Set; Step 1 script, `sessions[].total_cost_usd` | before alias and map, 2026-10-13 to 2026-11-26 |
+| SC-2 Fresh agent dispatches per ticket | 7.7 `*_prompt` sub-agents per ticket, min 6, max 12 (216 agents over 28 tickets) | mi-portal, Set; Step 1 script, agents whose `stage` ends `_prompt` | same |
+| SC-3 Fix rounds per ticket | architect-fix 0.75 (27 over 36 tickets; 19 of 36 with at least one, max 4), dev-fix 0.50 (18; 16 of 36, max 2). Analysis quoted architect-fix 0.81 (29); see "Fix rounds" | mi-portal `.ai/runs/*/status.json`, Procedure 1 | same |
+| SC-4 Dev exploration | explore 44.7% of tool calls, edit 3.5%, explore/edit 12.9 (30 dev agents, 1,641 tool calls). Supporting evidence, not baseline: youtube first dev agents explore 48.2% / 47.7%, explore/edit 27.0 / 6.0 (existing table above, not repeated) | mi-portal, Set; Step 1 script, `agents[].tools` sums, explore = read + search + bash_search + bash_read | same |
+| SC-5 Orchestrator | 19.3% of session cost (50.43 of 260.92 USD), 93 calls per ticket mean (median 90, range 50-170). The 51-110 calls in "Where the money goes" is this repository's own sessions, a different dataset | mi-portal, Set; Step 1 script, `sessions[].main` | same |
+| SC-6 Resumed-agent first-call cache | no resumed baseline exists. Fresh-agent first call: `cache_creation` median 18.3k, `cache_read` median 18.9k over 216 mi-portal prompt agents; 24k-26k creation in this repository (see "Cache-baseline finding") | mi-portal, Set; Step 1 script; Procedure 4 | same |
+| SC-7 Quality proxy | 36 of 36 final reviews `approve`, 36 of 36 QA `pass`, `missing_tests` 0-7, `risks` 4-10, 68 low and 3 medium findings in final reviews; see "Quality proxy" | mi-portal `.ai/runs/*/review/review_report.json`, `qa/qa_report.json`, Procedure 2 | same |
+
+SC-8 and SC-9 are not baseline figures and are not listed.
+
+### Fix rounds (SC-3)
+
+Procedure 1, fix rounds per ticket. Ticket set: tickets whose `status.json` history has a `qa_complete` entry with `status == "done"` (36 of the 42 mi-portal runs; the six without one are `EPIC-100631-US-010`, `EPIC-100631-US-022`, `sc-105306`, `sc-105310`, `sc-105311`, `sc-105313`).
+
+1. Point `RUNS` at the runs directory, for example `RUNS=~/Desktop/Projects/FSOFT/NRC/mi-portal/.ai/runs`.
+2. Count, per `status.json`, `history` entries with `status == "done"` and `stage` equal to `architect_fix_complete` (architect-fix) and `dev_fix_complete` (dev-fix). Always count the `*_complete` stages: `dev_fix_prepare` done entries are more numerous (25 versus 18) because a prepared fix round is not always completed.
+3. Run the loop, or read the same counts from `cost_report.py ... --runs-dir "$RUNS" --json` under the `fix_loops` key (`architect_fix_complete`, `dev_fix_complete` per ticket; that command also needs an existing `--projects-dir`).
+
+```bash
+python3 - "$RUNS" <<'PY'
+import glob, json, os, sys
+def n(h, stage): return sum(1 for e in h if e.get("stage") == stage and e.get("status") == "done")
+rows = []
+for f in sorted(glob.glob(sys.argv[1] + "/*/status.json")):
+    h = json.load(open(f)).get("history", [])
+    if n(h, "qa_complete"):
+        rows.append((n(h, "architect_fix_complete"), n(h, "dev_fix_complete")))
+for i, name in enumerate(("architect-fix", "dev-fix")):
+    c = [r[i] for r in rows]
+    print("%s total %d per ticket %.2f tickets with >=1: %d of %d max %d" % (name, sum(c), sum(c) / len(c), sum(x > 0 for x in c), len(c), max(c)))
+PY
+```
+
+Output on 2026-12-12:
+
+```
+architect-fix total 27 per ticket 0.75 tickets with >=1: 19 of 36 max 4
+dev-fix total 18 per ticket 0.50 tickets with >=1: 16 of 36 max 2
+```
+
+Differing earlier figure: the epic analysis (`epic_analysis.md`, Evidence from mi-portal) quotes architect-fix 29 rounds, 0.81 per ticket. The procedure returns 27 (0.75) on the same 36 tickets; the count of tickets with at least one (19) and the maximum (4) agree, and `architect_fix_prepare` done entries are also 27. The cause of the difference is unexplained. The baseline recorded here is the reproduced 0.75 (27 rounds over 36 tickets), with the analysis figure 0.81 (29) cited beside it. The dev-fix figure (0.50) matches the analysis.
+
+### Quality proxy (SC-7)
+
+Procedure 2, quality proxy for a ticket (the baseline ticket set or a re-run ticket). Run it from the repository that holds the ticket:
+
+1. Pass one or more run directories to the script (`"$RUNS"/*/` for the whole baseline set; `.ai/runs/<TICKET>/` for one re-run). Directories without a `status.json` and tickets without a `qa_complete` entry are skipped.
+2. For each ticket it reads the final `review/review_report.json` (decision, issue counts by severity), `qa/qa_report.json` (decision, `len(missing_tests)`, `len(risks)`) and the fix and architect-review counts from `status.json` (Procedure 1 counts plus `architect_review_complete`).
+3. Compare with the baseline below. A regression is more `medium` or `high` findings, fewer `missing_tests` plus `risks` on a comparable ticket, a non-`approve`/non-`pass` final decision, or more fix rounds.
+
+```bash
+python3 - "$RUNS"/*/ <<'PY'
+import collections, json, os, sys
+def n(h, stage): return sum(1 for e in h if e.get("stage") == stage and e.get("status") == "done")
+dec, qad, sev, mt, rk = collections.Counter(), collections.Counter(), collections.Counter(), [], []
+for d in sys.argv[1:]:
+    if not os.path.exists(os.path.join(d, "status.json")):
+        continue
+    h = json.load(open(os.path.join(d, "status.json"))).get("history", [])
+    if not n(h, "qa_complete"):
+        continue
+    r = json.load(open(os.path.join(d, "review/review_report.json")))
+    q = json.load(open(os.path.join(d, "qa/qa_report.json")))
+    s = collections.Counter(i.get("severity") for i in r["issues"])
+    dec[r["decision"]] += 1; qad[q["decision"]] += 1; sev.update(s)
+    mt.append(len(q["missing_tests"])); rk.append(len(q["risks"]))
+    print(os.path.basename(os.path.normpath(d)), r["decision"], dict(s), q["decision"], "missing_tests", len(q["missing_tests"]), "risks", len(q["risks"]),
+          "arch_fix", n(h, "architect_fix_complete"), "dev_fix", n(h, "dev_fix_complete"), "arch_reviews", n(h, "architect_review_complete"))
+print("tickets", len(mt), "review", dict(dec), "qa", dict(qad), "severities", dict(sev), "missing_tests %d-%d" % (min(mt), max(mt)), "risks %d-%d" % (min(rk), max(rk)))
+PY
+```
+
+Baseline over the 36 tickets (last line of the output, 2026-12-12): `tickets 36 review {'approve': 36} qa {'pass': 36} severities {'low': 68, 'medium': 3} missing_tests 0-7 risks 4-10`. Two of the 36 approvals kept a `medium` finding (3 in total). Architect-review rounds per ticket: 1-5, mean 1.75 (`architect_review_complete` done entries). All 16 tickets with a dev-fix round were triggered by a review `request_changes` with no `high` finding and 1-6 `medium` findings (the archived `fix/previous_review_report.json` of each such ticket).
+
+### QA-stage merged-dispatch gate
+
+Gate for the merged review+QA dispatch ticket (US-007): both (a) and (b) must hold. Definitions and figures over the 28-session set and its 30 QA agents (Step 1 output):
+
+| Figure | Definition | Value | Threshold | Result |
+|---|---|---|---|---|
+| (a) QA share of a ticket | sum of `est_usd` of `qa_prompt` agents divided by sum of `total_cost_usd` of the 28 sessions | 2.55% | at least 2% | PASS |
+| (b) QA first-call share of its own USD | (`first_call_cache_write` x 3 + `first_call_cache_read` x 0.063) / 1e6 divided by the agent's `est_usd`; 3 and 0.063 are the fitted USD/Mtok in `rates_usd_per_mtok` | median 26.4%, mean 27.9%; 1 of 30 agents at or above 50% | at least 50% (half of the agent's own USD) | FAIL |
+
+The `share` column of the `stages` table in the `cost_report.py` text output divides by sub-agent cost, not ticket cost (3.4% and 3.7% for `qa_prompt` in the two directories), so it is not figure (a). A typical QA agent in the set has a median of 6 calls and 0.22 USD; its first call (median 18.3k cache write plus 18.9k cache read) costs about 0.056 USD, and later calls re-read the growing context and add cache writes.
+
+Verdict: (a) passes and (b) fails, so the gate fails and the merged review+QA dispatch ticket (US-007) is to be closed as dropped. This is the measured result and contradicts the epic design's expectation that both hold; the thresholds and the definition of (b) are not changed here. The operator and epic flow act on the verdict; this section only records it.
+
+### Dev exploration baseline (SC-4)
+
+Formula: explore share = (read + search + bash_search + bash_read tool calls) / all tool calls of the dev agents; edit share = `edit`-type calls / tool calls; explore/edit = explore calls / `edit` calls; sums taken over `agents[].tools[<type>].calls` of agents with `stage == "dev_prompt"` in the Set (Step 1 script). Result: explore 44.7%, edit 3.5%, explore/edit 12.9 over 30 dev agents and 1,641 tool calls. This is above the older 20-session mi-portal table in "Measured on local transcripts" (explore 46.4%, edit 4.8%, explore/edit 9.6 for 8 dev agents) in ratio and slightly below in explore share because the sets differ; use this set as the baseline. For single-agent comparison the youtube first dev agents (explore 47.7-48.2%) are kept in "Baselines before the files-to-touch map" and not repeated here.
+
+### Resume point and first-call cache (SC-6)
+
+Procedure 3, locate the resume point of an agent transcript and read its first-call cache counters:
+
+1. Agent transcripts are `<projects-dir>/<session>/subagents/agent-*.jsonl`. Pass the projects directory and a rule to the script: `dispatch` treats a user text message starting with `Read and execute` as a dispatch (the first is the fresh dispatch, the second and later are resumed dispatches); `any` is the fallback and treats any later non-meta user text message as a resume. Record which rule was used.
+2. For each resumed dispatch the script prints the next assistant message's `cache_creation_input_tokens` and `cache_read_input_tokens` next to the same agent's first assistant message (the fresh baseline for that agent). Meta messages (`isMeta`) and tool results are not user text and are skipped.
+
+```bash
+python3 - ~/.claude/projects/<cwd-with-slashes-as-dashes> dispatch <<'PY'
+import json, pathlib, sys
+projects_dir, rule = pathlib.Path(sys.argv[1]), sys.argv[2]
+n = hits = 0
+for f in sorted(projects_dir.glob("*/subagents/agent-*.jsonl")):
+    n += 1
+    msgs = []
+    for line in f.open():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        m = e.get("message") or {}
+        if e.get("type") == "user" and not e.get("isMeta"):
+            c = m.get("content")
+            t = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+            if t.strip():
+                msgs.append(("user", t))
+        elif e.get("type") == "assistant" and m.get("usage"):
+            msgs.append(("assistant", m["usage"]))
+    users = [i for i, x in enumerate(msgs) if x[0] == "user" and (rule == "any" or x[1].startswith("Read and execute"))]
+    if len(users) < 2:
+        continue
+    hits += 1
+    first = next(x[1] for x in msgs if x[0] == "assistant")
+    for i in users[1:]:
+        u = next((x[1] for x in msgs[i:] if x[0] == "assistant"), None)
+        if u is not None:
+            print(f.name, "fresh", first["cache_creation_input_tokens"], first["cache_read_input_tokens"],
+                  "resumed", u["cache_creation_input_tokens"], u["cache_read_input_tokens"])
+print(n, "agent transcripts,", hits, "with a resume message")
+PY
+```
+
+Limit measured 2026-12-12: over all 1,107 sub-agent transcripts in `~/.claude` and `~/.claude-emma` (every project), rule `dispatch` finds no agent with a second `Read and execute` message (mi-portal: 274 transcripts, none); resumed fix agents in the local data were fresh dispatches. Rule `any` matches 22 transcripts, none inspected as a workflow resume (the one read is a worker fork, not a SendMessage resume), so it is not used as a baseline. There is therefore no resumed-agent baseline; SC-6's baseline is the fresh-agent first call in the table above. The real resume message text is not known yet, which is why the fallback rule exists; once a resumed fix agent exists, check which rule found it and record it with the result.
+
+Procedure 4, per-stage first-call baseline with `cost_report.py`:
+
+1. Whole set: run the Step 1 script; it prints figure (a), figure (b) and the fresh first-call medians.
+2. One ticket: `python3 .ai/bin/cost_report.py --projects-dir ~/<config-dir>/projects/$MI --session <session-id-prefix>`. The per-agent line shows `calls`, `~USD` and `first-call cache_read=... cache_write=...` for each stage (for example the `qa_prompt` line); apply figure (b) to those numbers by hand, and divide the `qa_prompt` `~USD` by the `total=` of the session header for figure (a). For the machine-readable form add `--json` and read `sessions[].agents[]` (`stage`, `est_usd`, `calls`, `first_call_cache_read`, `first_call_cache_write`).
+
+Procedure 5, resumed versus fresh rule: after a ticket where a fix agent was resumed (SendMessage) instead of freshly dispatched, compare the resumed agent's first-call `cache_creation` (Procedure 3) with the fresh first-call figures above, and the whole fix round's `est_usd` with the fresh fix baseline (youtube US-011 dev-fix round agent: 0.35 USD, 14 calls, existing table; mi-portal fresh dev-fix agents can be read per ticket with Procedure 4). If a resumed fix round costs more than the fresh baseline on two tickets, flip back to fresh dispatch. No savings are claimed for resumed agents until that data exists.
+
+### Noise rule
+
+Dev calls vary from 14 to 84 per agent across the local sessions (the "Measurement plan" range, quoted as written and used as the rule below); the mi-portal 28-session set is wider, 7 to 127 calls over 30 dev agents (Step 1 script). A change smaller than the observed per-agent spread is unproven after one ticket: repeat it on a second comparable ticket before it counts as a result.
+
 ## Data gaps
 
 - No `/start-epic` transcript: measure the next epic run with `cost_report.py` before optimizing epics (notably the Opus steps for analysis and design).
