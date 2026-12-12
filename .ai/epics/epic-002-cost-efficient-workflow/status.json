@@ -1,0 +1,126 @@
+{
+  "epic": "epic-002-cost-efficient-workflow",
+  "domains": [
+    "workflow"
+  ],
+  "current_stage": "epic_breakdown_review_complete",
+  "state": "ready",
+  "updated_at": "2026-12-11T21:34:13",
+  "artifacts": {
+    "epic_input": ".ai/epics/epic-002-cost-efficient-workflow/input/epic_input.md",
+    "epic_analysis_prompt": ".ai/epics/epic-002-cost-efficient-workflow/analysis/epic_analysis_prompt.md",
+    "epic_analysis": ".ai/epics/epic-002-cost-efficient-workflow/analysis/epic_analysis.md",
+    "epic_analysis_review_prompt": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_analysis_review_prompt.md",
+    "epic_analysis_review_report": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_analysis_review.json",
+    "epic_analysis_review_fix_context": ".ai/epics/epic-002-cost-efficient-workflow/fix/epic_analysis_review_fix_context.md",
+    "epic_design_prompt": ".ai/epics/epic-002-cost-efficient-workflow/design/epic_design_prompt.md",
+    "epic_design": ".ai/epics/epic-002-cost-efficient-workflow/design/epic_design.md",
+    "epic_review_prompt": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_review_prompt.md",
+    "epic_review_report": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_review.json",
+    "epic_review_fix_context": ".ai/epics/epic-002-cost-efficient-workflow/fix/epic_review_fix_context.md",
+    "adr_distill_prompt": ".ai/epics/epic-002-cost-efficient-workflow/adr_distill/adr_distill_prompt.md",
+    "epic_breakdown_prompt": ".ai/epics/epic-002-cost-efficient-workflow/breakdown/epic_breakdown_prompt.md",
+    "epic_story_map": ".ai/epics/epic-002-cost-efficient-workflow/breakdown/epic_story_map.md",
+    "epic_story_status": ".ai/epics/epic-002-cost-efficient-workflow/breakdown/epic_story_status.md",
+    "epic_tickets_dir": ".ai/epics/epic-002-cost-efficient-workflow/breakdown/tickets",
+    "epic_breakdown_review_prompt": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_breakdown_review_prompt.md",
+    "epic_breakdown_review_report": ".ai/epics/epic-002-cost-efficient-workflow/review/epic_breakdown_review.json",
+    "epic_breakdown_review_fix_context": ".ai/epics/epic-002-cost-efficient-workflow/fix/epic_breakdown_review_fix_context.md"
+  },
+  "history": [
+    {
+      "stage": "init",
+      "status": "done",
+      "time": "2026-12-11T21:06:55"
+    },
+    {
+      "stage": "epic_analysis_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:10:29",
+      "note": "Generated epic analysis prompt."
+    },
+    {
+      "stage": "epic_analysis_complete",
+      "status": "done",
+      "time": "2026-12-11T21:19:55",
+      "note": "Epic analysis verified."
+    },
+    {
+      "stage": "epic_analysis_review_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:19:57",
+      "note": "Generated epic analysis review prompt."
+    },
+    {
+      "stage": "epic_analysis_review_complete",
+      "status": "done",
+      "time": "2026-12-11T21:20:16",
+      "note": "Epic analysis reviewer decision: approve"
+    },
+    {
+      "stage": "epic_design_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:20:17",
+      "note": "Generated epic design prompt."
+    },
+    {
+      "stage": "epic_design_complete",
+      "status": "done",
+      "time": "2026-12-11T21:28:29",
+      "note": "Epic design verified."
+    },
+    {
+      "stage": "epic_review_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:28:30",
+      "note": "Generated epic review prompt."
+    },
+    {
+      "stage": "epic_review_complete",
+      "status": "done",
+      "time": "2026-12-11T21:29:03",
+      "note": "Epic reviewer decision: approve"
+    },
+    {
+      "stage": "adr_distill_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:29:04",
+      "note": "Generated ADR distill prompt."
+    },
+    {
+      "stage": "adr_distill_complete",
+      "status": "done",
+      "time": "2026-12-11T21:29:33",
+      "note": "3 ADR(s) verified; 3 pending tickets"
+    },
+    {
+      "stage": "epic_breakdown_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:29:35",
+      "note": "Generated epic breakdown prompt."
+    },
+    {
+      "stage": "epic_breakdown_complete",
+      "status": "done",
+      "time": "2026-12-11T21:33:36",
+      "note": "Epic breakdown verified. 10 ticket(s) found."
+    },
+    {
+      "stage": "epic_breakdown_review_prepare",
+      "status": "done",
+      "time": "2026-12-11T21:33:37",
+      "note": "Generated epic breakdown review prompt."
+    },
+    {
+      "stage": "epic_breakdown_review_complete",
+      "status": "done",
+      "time": "2026-12-11T21:34:13",
+      "note": "Epic breakdown reviewer decision: approve"
+    }
+  ],
+  "runner": {
+    "mode": "file_referenced_prompts",
+    "last_command": "epic-breakdown-review-complete"
+  },
+  "adr_distill_start_id": "005"
+}

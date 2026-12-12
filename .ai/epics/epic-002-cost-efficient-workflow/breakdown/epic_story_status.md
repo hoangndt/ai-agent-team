@@ -1,0 +1,67 @@
+# Epic Story Status — EPIC-002 Cost-efficient agent workflow
+
+Epic: Lower the per-ticket cost of the ticket workflow without lowering quality
+Last updated: 2026-12-11 (initial breakdown)
+
+---
+
+## Status Key
+
+| Symbol | Meaning |
+|--------|---------|
+| ✅ | Done — merged to branch |
+| 🔄 | In progress |
+| ⬜ | Not started |
+
+---
+
+## Measurement
+
+| ID | Title | Status | Branch | Report |
+|----|-------|--------|--------|--------|
+| US-001 | Record the cost baseline and measurement procedures | ⬜ | — | — |
+| US-010 | Measure the epic result against the baseline | ⬜ | — | — |
+
+---
+
+## Scripted mechanical stages
+
+| ID | Title | Status | Branch | Report |
+|----|-------|--------|--------|--------|
+| US-002 | Skip distill when the developer declares no architecture impact | ⬜ | — | — |
+| US-003 | Run the configured test command in the runner and feed results to review and QA | ⬜ | — | — |
+| US-005 | Stage driver subcommands for the orchestrator loop | ⬜ | — | — |
+| US-007 | Opt-in merged review and QA dispatch | ⬜ | — | — |
+
+---
+
+## Reviewer independence and developer context
+
+| ID | Title | Status | Branch | Report |
+|----|-------|--------|--------|--------|
+| US-004 | Reviewer independence via a neutral report slice and developer context pack | ⬜ | — | — |
+
+---
+
+## Fix-cycle cost
+
+| ID | Title | Status | Branch | Report |
+|----|-------|--------|--------|--------|
+| US-006 | Resume agents across fix cycles | ⬜ | — | — |
+| US-008 | Cut fix loops with a recurring-findings checklist and round-one completeness | ⬜ | — | — |
+
+---
+
+## Research
+
+| ID | Title | Status | Branch | Report |
+|----|-------|--------|--------|--------|
+| US-009 | Code-graph proposal with go/no-go recommendation | ⬜ | — | — |
+
+---
+
+## Progress Summary
+
+- Done: 0 / 10
+- In progress: 0 / 10
+- Not started: 10 / 10
