@@ -353,6 +353,8 @@ The `share` column of the `stages` table in the `cost_report.py` text output div
 
 Verdict: (a) passes and (b) fails, so the gate fails and the merged review+QA dispatch ticket (US-007) is to be closed as dropped. This is the measured result and contradicts the epic design's expectation that both hold; the thresholds and the definition of (b) are not changed here. The operator and epic flow act on the verdict; this section only records it.
 
+Decision (US-007): dropped. Figure (b) failed (median 26.4% against at least 50%), so `review.merge_qa`, the merged `review_prepare` prompt, the `next_action` rule and the wrapper and README changes were not built, and no runner code for this ticket is merged. The A/B quality check in US-010 has no merged-dispatch flag to compare. Reopen only if a later measurement shows figure (b) at or above 50%.
+
 ### Dev exploration baseline (SC-4)
 
 Formula: explore share = (read + search + bash_search + bash_read tool calls) / all tool calls of the dev agents; edit share = `edit`-type calls / tool calls; explore/edit = explore calls / `edit` calls; sums taken over `agents[].tools[<type>].calls` of agents with `stage == "dev_prompt"` in the Set (Step 1 script). Result: explore 44.7%, edit 3.5%, explore/edit 12.9 over 30 dev agents and 1,641 tool calls. This is above the older 20-session mi-portal table in "Measured on local transcripts" (explore 46.4%, edit 4.8%, explore/edit 9.6 for 8 dev agents) in ratio and slightly below in explore share because the sets differ; use this set as the baseline. For single-agent comparison the youtube first dev agents (explore 47.7-48.2%) are kept in "Baselines before the files-to-touch map" and not repeated here.
