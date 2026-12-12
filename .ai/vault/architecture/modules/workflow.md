@@ -10,7 +10,7 @@ generation for every agent role, output verification, and stage routing. Everyth
 
 - `.ai/bin/ai_run.py` — CLI entry point + re-export facade (`main`); no logic (ADR-002).
 - `.ai/bin/ai_runner/` — logic package: constants, paths, state, context, prompts, stage modules
-  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers), steps, routing, wezterm, autoflow, cli.
+  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `test_run` = scripted review test run, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers), steps, routing, wezterm, autoflow, cli.
 - `.ai/step_models.json` — project-owned per-`*-prepare`-step model/effort; scaffolded by `install.py`
   from `.ai/templates/step_models.template.json`; read by `get_step_model` (`ai_runner/steps.py`).
 - `.ai/agents/*.md` — role instruction files (architect, architect_reviewer, developer, reviewer,
