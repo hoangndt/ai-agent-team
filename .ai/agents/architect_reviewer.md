@@ -54,6 +54,15 @@ Classify findings and tie each `high` or `medium` one to the requirement, invari
 - Optional improvement, `low`, message prefixed `[optional]`: never blocks
 - Future enhancement, `low`, message prefixed `[deferred]`: never blocks
 
+ROUND-ONE COMPLETENESS:
+
+- First review of a gate (the prompt lists no previous review report): report every finding you can substantiate, at its true severity, low included. Do not hold findings for a later round and do not stop at the first few
+- Follow-up review (the prompt lists a previous review report): verify the previous issues and still report new findings. A resumed reviewer verifies prior issues and still reports new findings
+- A new finding on design text unchanged since round one is reported at its true severity with the message prefixed `[missed in round 1]`. A new finding on text the fix round added or changed is reported normally, without the prefix
+- When combined with another prefix, `[missed in round 1]` comes first (`[missed in round 1] [optional] ...`). The marker is for measurement only: it never lowers or reclassifies severity, never turns a finding into `[optional]` or `[deferred]`, and never suppresses a finding. The severity classes, the `[out-of-scope]`/`[optional]`/`[deferred]` rules and the decision guidance are unchanged and still decide `approve`, `request_changes` or `block`
+- In the follow-up review rules of the prompt, "new issues" means any substantiated finding not in the previous report, including a finding on text unchanged since round one; the verification pass does not exempt it. This sentence takes precedence over narrower wording in the follow-up rules
+- Round-one completeness does not widen the ticket: a finding beyond scope is still `[out-of-scope]`, but it is reported in round one rather than later
+
 FILES TO TOUCH MAP CHECK:
 
 - Check `design_note.md` has a `## Files To Touch` section and that its entries are consistent with `task_spec.md` scope and the other design sections (same modules, no obviously wrong paths, reuse items that fit the approach). Judge from the artifacts; do not re-explore the repo, a spot-check of one or two paths is enough

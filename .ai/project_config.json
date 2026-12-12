@@ -30,11 +30,13 @@
       "skills": {
         "architect": [
           ".ai/skills/workflow/python_orchestration/SKILL.md",
-          ".ai/skills/workflow/agent_prompts/SKILL.md"
+          ".ai/skills/workflow/agent_prompts/SKILL.md",
+          ".ai/skills/workflow/recurring_findings/SKILL.md"
         ],
         "developer": [
           ".ai/skills/workflow/python_orchestration/SKILL.md",
-          ".ai/skills/workflow/agent_prompts/SKILL.md"
+          ".ai/skills/workflow/agent_prompts/SKILL.md",
+          ".ai/skills/workflow/recurring_findings/SKILL.md"
         ],
         "reviewer": [
           ".ai/skills/workflow/workflow_reviewer/SKILL.md"
