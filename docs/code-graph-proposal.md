@@ -33,6 +33,8 @@ for f in sys.argv[1:]:
         seen.setdefault(s["session"], s)
 S = list(seen.values())
 print("sessions", len(S))
+costs = [s["total_cost_usd"] for s in S]
+print("total_cost_usd sum %.2f mean %.2f" % (sum(costs), st.mean(costs)))
 EXP = ("read", "search", "bash_search", "bash_read")
 for stage in ("dev_prompt", "review_prompt"):
     ag = [a for s in S for a in s["agents"] if a["stage"] == stage]
@@ -66,7 +68,7 @@ PY
 
 Formulas: explore calls = `read` + `search` + `bash_search` + `bash_read` tool calls; explore share = explore calls / all tool calls of the stage's agents; edit share = `edit` calls / tool calls; explore/edit = explore calls / `edit` calls, using summed counts over the stage (an agent with zero `edit` calls has no per-agent ratio, shown `n/a`; 11 of 30 dev and 2 of 46 review agents have zero edit calls, and the aggregate ratio uses the summed counts, so there is no division by zero).
 
-Output on 2026-12-12 (the figures used in every later section):
+Output on 2026-12-12 (the figures used in every later section). The script's session line is `sessions 28` followed by `total_cost_usd sum 260.92 mean 9.32`, the figures section 4 uses per ticket.
 
 | Stage | Agents | Tool calls | Explore share | Edit share | Explore/edit | `est_usd` |
 |---|---|---|---|---|---|---|
@@ -174,7 +176,7 @@ Not run. Fixed before any run, so a result cannot move the goalposts.
 
 **Design.** Two comparable tickets, A and B (similar-size, multi-file). Each is run twice from the same starting commit: one no-graph control run and one graph run, 4 runs in total. Run order alternates between pairs (pair A: control first, pair B: graph first) so order effects do not line up with the arm. Within a pair the graph is the only difference; any effect of the alias, the map or resumed agents is present in both arms. Cost: 4 runs is roughly 37 USD at the mean 9.32 USD per ticket, of which 2 runs (about 19 USD) are extra if the tickets were going to be built anyway.
 
-**Compared quantity.** Per pair, the graph arm's stage-aggregate `bash_search` calls and explore share versus the same pair's control, for the first dev agent and for all review agents, dev and review separately. The drop is expressed relative to that pair's control (percent of control calls; share points), so the cross-ticket spread (7 to 127 calls per dev agent in the 28-session set, quoted from the noise rule) cancels and no threshold is compared against that spread directly. The second pair is what answers the noise rule: a result counts only if it appears with the same sign and meets the threshold in both pairs.
+**Compared quantity.** Per pair, the graph arm's stage-aggregate `bash_search` calls and explore share versus the same pair's control, over all `dev_prompt` agents of the run (dev-fix agents included, as in section 1) and over all `review_prompt` agents of the run (follow-up reviews included), dev and review separately, so both stages use the same stage-aggregate method as the section 4 thresholds. A graph arm with an extra fix round therefore adds that round's dev agent to the dev aggregate. The drop is expressed relative to that pair's control (percent of control calls; share points), so the cross-ticket spread (7 to 127 calls per dev agent in the 28-session set, quoted from the noise rule) cancels and no threshold is compared against that spread directly. The second pair is what answers the noise rule: a result counts only if it appears with the same sign and meets the threshold in both pairs.
 
 **Commands and metrics.** Per run, on that run's transcript session:
 
@@ -182,14 +184,16 @@ Not run. Fixed before any run, so a result cannot move the goalposts.
 python3 .ai/bin/cost_report.py --projects-dir ~/<config-dir>/projects/<mi-portal-dir> --session <session-id-prefix> --json
 ```
 
-Read from `sessions[].agents[]` per stage (`dev_prompt` first agent; all `review_prompt` agents): `tool_calls`, explore share and explore/edit (formulas in section 1), `tools.bash_search.calls`, `est_usd`, `first_call_cache_write` and `first_call_cache_read` (they make the MCP schema overhead measurable), and `tools.mcp.calls` / `tools.mcp.usd` (graph-query overhead). Quality proxies: review decision and QA decision from the run's `review_report.json` / `qa_report.json`, and the number of fix rounds from `status.json` history.
+Read from `sessions[].agents[]` per stage (all `dev_prompt` agents of the run, summed; all `review_prompt` agents of the run, summed): `tool_calls`, explore share and explore/edit (formulas in section 1), `tools.bash_search.calls`, `est_usd`, `first_call_cache_write` and `first_call_cache_read` (they make the MCP schema overhead measurable), and `tools.mcp.calls` / `tools.mcp.usd` (graph-query overhead). Quality proxies: review decision and QA decision from the run's `review_report.json` / `qa_report.json`, and the number of fix rounds from `status.json` history.
 
 **Thresholds (numeric, fixed now, each not above the upper bound of the section 4 range):**
 
-| | Dev (first dev agent) | Review (all review agents) |
+| | Dev (all `dev_prompt` agents of the run) | Review (all `review_prompt` agents of the run) |
 |---|---|---|
-| (i) `bash_search` calls, minimum drop vs own control | 25% of control calls | 25% of control calls |
+| (i) `bash_search` calls, minimum drop vs own control | 25% of control calls and at least 4 calls | 25% of control calls and at least 2 calls |
 | (i) explore share, minimum drop vs own control | 5 points | 4 points |
+
+The absolute floors (4 and 2 calls) equal 25% of a control count of 16 and 8, which sit near the baseline mean per ticket (dev 15.6, review 4.4 `bash_search` calls per ticket in the 28-session set), so rule (i) cannot pass or fail on one call. A pair whose control has fewer than 16 (dev) or 8 (review) `bash_search` calls for that stage is not a valid pair for that stage: that pair is discarded and re-run on another comparable ticket before the graph result is read.
 
 (ii) Cost: per run, `dev + review` `est_usd` of the graph arm at most control x (1 + tol), `tol` = 0.05 (5%). The index build cost is counted in the graph arm when it runs inside a transcript.
 
@@ -197,7 +201,7 @@ Read from `sessions[].agents[]` per stage (`dev_prompt` first agent; all `review
 
 (iv) Pass: every one of (i) to (iii) holds in both pairs, with the same sign of effect in both. A miss in either pair is a fail.
 
-**Stop condition.** Stop after the first pair, without running the second, if any of these holds: (a) a dev or review drop in (i) misses its threshold by more than half (that is, `bash_search` drop below 12.5% of control, or explore share drop below 2.5 points for dev or 2 points for review); (b) a wrong answer from a stale or incorrect graph is recorded in a transcript (an agent acted on a graph answer that reading the code showed wrong); (c) the measured index build cost exceeds the pair's measured saving, where cost is the estimated USD of the build when it runs inside a transcript (unit: USD, compared to control minus graph `dev + review` `est_usd` for that pair), and when the build runs outside any transcript its cost is recorded as wall minutes and the pair stops if one build takes more than 10 minutes. Otherwise run the second pair.
+**Stop condition.** Stop after the first pair, without running the second, if any of these holds: (a) a dev or review drop in (i) misses its threshold by more than half (that is, `bash_search` drop below 12.5% of control or below 2 calls for dev and 1 call for review, or explore share drop below 2.5 points for dev or 2 points for review); (b) a wrong answer from a stale or incorrect graph is recorded in a transcript (an agent acted on a graph answer that reading the code showed wrong); (c) the measured index build cost exceeds the pair's measured saving, where cost is the estimated USD of the build when it runs inside a transcript (unit: USD, compared to control minus graph `dev + review` `est_usd` for that pair), and when the build runs outside any transcript its cost is recorded as wall minutes and the pair stops if one build takes more than 10 minutes. Otherwise run the second pair.
 
 **Reporting.** The result is written next to this document with the raw `--json` outputs referenced by session id, stating the date and the workflow version, and gives pass or fail per rule (i) to (iv) per pair.
 
