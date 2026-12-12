@@ -174,6 +174,14 @@ Shortcut/Jira MCP tools are discovered at runtime; if missing or failing, the co
 
 **When the orchestrator pauses.** On any non-empty QUESTIONS, ASSUMPTIONS or BLOCKERS from a sub-agent (relayed to you verbatim; if you choose to answer, the orchestrator first offers a recommended answer for each item, which you can use, edit or replace with your own, and only your confirmed text is sent when the same stage is re-dispatched; for assumptions only you may accept and continue), on a malformed or missing report, before a third fix round on a gate (extra round or abort), and on runner errors. Each dispatch uses the step's `model` and `effort` from `.ai/step_models.json` and echoes `[step] model=... effort=...`.
 
+**Resuming agents across fix cycles.** `/start-ticket` and `/autopilot-ticket` resume (SendMessage, stage-path message, never the `current_prompt.md` alias) the developer agent on `dev-fix-prepare` and the architect agent on `architect-fix-prepare`; if SendMessage is unavailable, errors, or the agent id is unknown (new session after a crash) a fresh agent runs instead. A follow-up `architect-review-prepare` / `review-prepare` resumes the previous reviewer only when `reviewer_idle_s` (reported by `stage-start` / `ai_wrap.py next --json`, seconds since that gate's last review completed, `null` otherwise) is below `resume.reviewer_idle_seconds`; a resumed code reviewer still gets no implementation report or design note. QA is always fresh. Optional `.ai/project_config.json` key `resume.reviewer_idle_seconds` (default 270, below the 5-minute prompt-cache lifetime; absent, non-numeric, boolean or negative means 270; raise it only if your account uses the 1-hour cache):
+
+```json
+{ "resume": { "reviewer_idle_seconds": 270 } }
+```
+
+Revert rule: if the resumed fix agent's first-turn `cache_creation` exceeds the fresh dev-fix baseline on two tickets, switch the rule back to fresh agents by editing the Resume policy section of `.claude/commands/start-ticket.md` and record the decision in `docs/agent-flow-cost.md`.
+
 **What each ticket stage produces** (under `.ai/runs/<TICKET>/`, git-ignored):
 
 | Stage | Output |

@@ -1,7 +1,7 @@
 # Epic Story Status — EPIC-002 Cost-efficient agent workflow
 
 Epic: Lower the per-ticket cost of the ticket workflow without lowering quality
-Last updated: 2026-12-12 (US-005 done)
+Last updated: 2026-12-12 (US-006 done)
 
 ---
 
@@ -47,7 +47,7 @@ Last updated: 2026-12-12 (US-005 done)
 
 | ID | Title | Status | Branch | Report |
 |----|-------|--------|--------|--------|
-| US-006 | Resume agents across fix cycles | ⬜ | — | — |
+| US-006 | Resume agents across fix cycles | ✅ | `EPIC-002-US-006-resume-agents-across-fix-cycles` | [report](.ai/runs/EPIC-002-US-006-resume-agents-across-fix-cycles/dev/implementation_report.md) |
 | US-008 | Cut fix loops with a recurring-findings checklist and round-one completeness | ⬜ | — | — |
 
 ---
@@ -62,6 +62,6 @@ Last updated: 2026-12-12 (US-005 done)
 
 ## Progress Summary
 
-- Done: 5 / 10
+- Done: 6 / 10
 - In progress: 0 / 10
-- Not started: 5 / 10
+- Not started: 4 / 10

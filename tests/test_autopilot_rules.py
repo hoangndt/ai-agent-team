@@ -46,6 +46,19 @@ class AutopilotRules(unittest.TestCase):
             "Start nothing",
         ))
 
+    def test_fix_round_resume_restated(self):
+        self.assertMarkers((
+            "## Fix-round resume (inherited from start-ticket, restated)",
+            "`dev-fix-prepare` and `architect-fix-prepare` MUST resume the agent that produced the stage via SendMessage",
+            "the alias is never used for SendMessage",
+            "SendMessage unavailable, agent id unknown (new session after a crash) and SendMessage errors",
+            "`reviewer_idle_s < resume.reviewer_idle_seconds` (default 270), else a fresh reviewer",
+            "reviewer-input rule (no implementation report or design note forwarded)",
+            "QA is always fresh",
+            "The Report gate runs on every resumed agent's return.",
+            "Fresh Agent fallback on `j.dispatch_path`; not a ping and it does not consume the single sub-agent retry.",
+        ))
+
     def test_reuse_by_loading(self):
         self.assertMarkers((
             "Load `create-ticket` through the Skill tool with args `<source> [--domain <name>] [--domains a,b]`",

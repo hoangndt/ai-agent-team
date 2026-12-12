@@ -10,7 +10,7 @@ generation for every agent role, output verification, and stage routing. Everyth
 
 - `.ai/bin/ai_run.py` — CLI entry point + re-export facade (`main`); no logic (ADR-002).
 - `.ai/bin/ai_runner/` — logic package: constants, paths, state, context, prompts, stage modules
-  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `test_run` = scripted review test run, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers, `driver` = shared route builder + `stage-start`/`stage-finish`), steps, routing, wezterm, autoflow, cli.
+  (architect, dev_qa, distill, arch, epic, `epic_review_stages` = analysis/breakdown review + fix gates, `test_run` = scripted review test run, `epic_breakdown_checks` = `validate_breakdown`, domain parsing, review-started/seeded-run helpers, `driver` = shared route builder + `stage-start`/`stage-finish` + `reviewer_idle_s`), steps, routing, wezterm, autoflow, cli.
 - `.ai/step_models.json` — project-owned per-`*-prepare`-step model/effort; scaffolded by `install.py`
   from `.ai/templates/step_models.template.json`; read by `get_step_model` (`ai_runner/steps.py`).
 - `.ai/agents/*.md` — role instruction files (architect, architect_reviewer, developer, reviewer,
@@ -22,7 +22,7 @@ generation for every agent role, output verification, and stage routing. Everyth
   `project_config.json`'s `skills` lists.
 - `.ai/templates/` — example architect artifact/report templates (not injected automatically).
 - Files-to-touch map: architect writes `## Files To Touch` first in `design_note.md` (template `.ai/templates/design_note.md`; from files already read, uninspected = `unverified`); developer starts from it and records `## Map Deviations` (`none` / `none (no map)`) in the implementation report; architect_reviewer checks it (missing on non-trivial or contradictory = medium, never `block`). Guidance only, no runner enforcement.
-- `.ai/bin/ai_wrap.py` — read-only sidecar (imports `route`/`fix_round`/`missing_outputs` from the driver via `ai_run`; adds null key `reviewer_idle_s`): `next|epic-next <ID> --json` (step, kind, prompt_path,
+- `.ai/bin/ai_wrap.py` — read-only sidecar (imports `route`/`fix_round`/`missing_outputs` from the driver via `ai_run`; adds key `reviewer_idle_s`, last in the route, `int | null`): `next|epic-next <ID> --json` (step, kind, prompt_path,
   model/effort, next_complete, fix_round, missing_outputs, status.json echo) and `validate-id`;
   imports `ai_run.next_action`/`epic_next_action`; never mutates state.
 - `.ai/bin/cost_report.py` — read-only transcript cost report (standalone, stdlib-only); per-stage tool-type breakdown (`classify_call`/`classify_bash`, orchestrator = main session), equal-split turn-cost attribution reconciling with `est_usd`, heuristic rtk signals (`detect_signals`); `bash_other` split into `OTHER_BUCKETS` (shell_write, script_run, build_pkg, media_tool, fs_nav, proc_env, net_cli, unknown) via `classify_other`/`other_split` + edit-like figures, new key `bash_other_split` (+ per-row `other_buckets`, `edit_like_*`, `unknown_commands`); bucket calls/USD reconcile with `bash_other`, `classify_bash`/`TOOL_TYPES` unchanged; new JSON keys `tools`/`signals`/`tool_breakdown`/`rtk_signals` only, existing keys/lines unchanged; `docs/agent-flow-cost.md` = analysis record. Runner publishes `.ai/runs/<TICKET>/current_prompt.md` (`paths.current_prompt_path`, `routing.publish_current_prompt`, hooked in `cli.main` and `run_named_step`) after a successful ticket prepare.
@@ -63,6 +63,8 @@ prepare/act/complete + status.json machinery via a fixed sentinel ticket id (`_a
 Step models: `get_step_model` reads `step_models.json` at call time; missing file warns and falls back to sonnet/high, invalid file raises `StepConfigError` (`[ERROR]`); `preflight_step_models` runs before a prepare mutates state in `--run-auto`/autoflow.
 
 Claude-wrapper path (ADR-001, proposed; ADR-005 accepted): `/start-ticket` loop runs `stage-start` → fresh `workflow-step` sub-agent on `dispatch_path` → Report gate (pause on non-`none` QUESTIONS/ASSUMPTIONS/BLOCKERS or malformed report; on `answer`, draft recommendations and get operator confirmation before the `Operator answered:` re-dispatch) → `stage-finish` (complete + confirm + gate decisions). `/start-epic` keeps `ai_wrap.py epic-next --json` → explicit prepare → sub-agent on `prompt_path` → Report gate → explicit complete → confirm from `status.json`. Fix-round counts come from `status.json` history (cap 2, then ask operator).
+
+Resume policy (`/start-ticket`, restated in `/autopilot-ticket`; D6 of epic-002, no ADR; revert rule in `docs/agent-flow-cost.md`): on a fix-round prepare the orchestrator resumes the producing agent via SendMessage using the stage path + "file changed, re-read" (fresh agent as fallback); a follow-up reviewer resumes only when `reviewer_idle_s` is below `resume.reviewer_idle_seconds` (default 270, from `project_config.json`); QA is always fresh. Agent ids are kept only in orchestrator session memory. `reviewer_idle_s` is computed by `driver.reviewer_idle_s` on a follow-up review prepare, else null; `route`/`ai_wrap.py` stay read-only. `/start-epic` has no resume.
 
 ## Entry Points
 

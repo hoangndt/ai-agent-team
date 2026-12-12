@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -233,6 +234,172 @@ class StageStartTests(DriverCase):
         code, out, err = run_cli("stage-start", TICKET, "--json")
         self.assertEqual(len(out.strip().splitlines()), 1)
         self.assertNotIn("[OK]", out + err)
+
+
+class ReviewerIdleTests(DriverCase):
+    def stamp(self, stage, seconds_ago, status="done", time_value=None):
+        """Rewrite the time of the last history entry for `stage`."""
+        path = self.run_dir / "status.json"
+        data = json.loads(path.read_text())
+        for h in reversed(data["history"]):
+            if h["stage"] == stage and h["status"] == status:
+                if time_value is None:
+                    h["time"] = (datetime.now() - timedelta(seconds=seconds_ago)).isoformat(timespec="seconds")
+                elif time_value is False:
+                    h.pop("time", None)
+                else:
+                    h["time"] = time_value
+                break
+        else:
+            self.fail(f"no {stage} entry")
+        path.write_text(json.dumps(data))
+
+    def follow_up_review_state(self):
+        """Approved architect, then a request_changes review so review-prepare is routed again."""
+        self.approved_architect()
+        self.write("dev/implementation_report.md", REPORT)
+        self.write("review/review_report.json", {"decision": "request_changes", "issues": []})
+        ai_run.complete_stage(TICKET, "review_complete", "Reviewer decision: request_changes")
+        ai_run.complete_stage(TICKET, "dev_fix_complete")
+        (self.run_dir / "review" / "review_report.json").unlink()  # archived by the real fix prepare
+
+    def test_follow_up_review_prepare_is_numeric(self):
+        self.follow_up_review_state()
+        self.stamp("review_complete", 10)
+        j = driver.route(TICKET, False)
+        self.assertEqual((j["kind"], j["step"]), ("prepare", "review-prepare"))
+        self.assertIsInstance(j["reviewer_idle_s"], int)
+        self.assertGreaterEqual(j["reviewer_idle_s"], 10)
+        self.assertLess(j["reviewer_idle_s"], 270)
+        self.assertEqual(list(j)[-1], "reviewer_idle_s")
+
+    def test_follow_up_architect_review_prepare_is_numeric(self):
+        self.architect_outputs()
+        self.write("architect/architect_review.json", {"decision": "request_changes", "issues": []})
+        ai_run.complete_stage(TICKET, "architect_review_complete", "Architect reviewer decision: request_changes")
+        ai_run.complete_stage(TICKET, "architect_fix_complete")
+        self.stamp("architect_review_complete", 30)
+        j = driver.route(TICKET, False)
+        self.assertEqual((j["kind"], j["step"]), ("prepare", "architect-review-prepare"))
+        self.assertGreaterEqual(j["reviewer_idle_s"], 30)
+
+    def test_uses_the_last_review_complete_entry(self):
+        self.follow_up_review_state()
+        ai_run.complete_stage(TICKET, "review_complete", "Reviewer decision: request_changes")
+        ai_run.complete_stage(TICKET, "dev_fix_complete")
+        data = json.loads((self.run_dir / "status.json").read_text())
+        stamps = [h for h in data["history"] if h["stage"] == "review_complete"]
+        stamps[0]["time"] = (datetime.now() - timedelta(hours=2)).isoformat(timespec="seconds")
+        stamps[-1]["time"] = (datetime.now() - timedelta(seconds=5)).isoformat(timespec="seconds")
+        (self.run_dir / "status.json").write_text(json.dumps(data))
+        idle = driver.route(TICKET, False)["reviewer_idle_s"]
+        self.assertGreaterEqual(idle, 5)
+        self.assertLess(idle, 100)
+
+    def test_null_for_first_review_prepares(self):
+        self.architect_outputs()
+        ai_run.complete_stage(TICKET, "architect_complete")
+        j = driver.route(TICKET, False)
+        self.assertEqual(j["step"], "architect-review-prepare")
+        self.assertIsNone(j["reviewer_idle_s"])
+        self.approved_architect()
+        self.write("dev/implementation_report.md", REPORT)
+        ai_run.complete_stage(TICKET, "dev_complete")
+        j = driver.route(TICKET, False)
+        self.assertEqual(j["step"], "review-prepare")
+        self.assertIsNone(j["reviewer_idle_s"])
+
+    def test_null_for_non_review_steps_and_complete_routes(self):
+        self.follow_up_review_state()
+        self.stamp("review_complete", 10)
+        self.write("review/review_report.json", {"decision": "approve", "issues": []})
+        self.set_stage("review_prepare")
+        j = driver.route(TICKET, False)
+        self.assertEqual((j["kind"], j["step"]), ("complete", "review-complete"))
+        self.assertIsNone(j["reviewer_idle_s"])
+        (self.run_dir / "dev" / "implementation_report.md").unlink()
+        j = driver.route(TICKET, False)
+        self.assertEqual((j["kind"], j["step"]), ("prepare", "dev-prepare"))
+        self.assertIsNone(j["reviewer_idle_s"])
+
+    def test_null_for_prior_entry_without_time_or_bad_time_or_not_done(self):
+        self.follow_up_review_state()
+        for value in (False, "not-a-time", "2020-01-01T00:00:00+00:00"):
+            self.stamp("review_complete", 0, time_value=value)
+            self.assertIsNone(driver.route(TICKET, False)["reviewer_idle_s"], value)
+        self.stamp("review_complete", 10)
+        path = self.run_dir / "status.json"
+        data = json.loads(path.read_text())
+        for h in data["history"]:
+            if h["stage"] == "review_complete":
+                h["status"] = "failed"
+        path.write_text(json.dumps(data))
+        self.assertIsNone(driver.route(TICKET, False)["reviewer_idle_s"])
+
+    def test_helper_clamps_and_never_raises(self):
+        now = datetime(2026, 1, 1, 12, 0, 0)
+        entry = {"stage": "review_complete", "status": "done", "time": "2026-01-01T12:00:30"}
+        self.assertEqual(driver.reviewer_idle_s("review-prepare", [entry], False, now), 0)
+        entry["time"] = "2026-01-01T11:55:00"
+        value = driver.reviewer_idle_s("review-prepare", [entry], False, now)
+        self.assertIs(type(value), int)
+        self.assertEqual(value, 300)
+        self.assertIsNone(driver.reviewer_idle_s("review-prepare", [entry], True, now))
+        self.assertIsNone(driver.reviewer_idle_s("qa-prepare", [entry], False, now))
+        self.assertIsNone(driver.reviewer_idle_s("architect-review-prepare", [entry], False, now))
+        for history in ([], None, [{"stage": "review_complete", "status": "done"}], ["junk"]):
+            self.assertIsNone(driver.reviewer_idle_s("review-prepare", history, False, now))
+
+    def test_threshold_rule_selects_fresh_or_resume(self):
+        self.follow_up_review_state()
+        self.stamp("review_complete", 10)
+        idle = driver.route(TICKET, False)["reviewer_idle_s"]
+        self.assertGreater(idle, 1)
+        self.assertLess(idle, 270)
+        self.assertFalse(idle < 1)  # threshold 1 -> fresh reviewer
+        self.assertTrue(idle < 10_000)  # large threshold -> resume
+
+    def test_route_is_read_only(self):
+        self.follow_up_review_state()
+        before = self.status_bytes()
+        driver.route(TICKET, False)
+        self.assertEqual(self.status_bytes(), before)
+
+    def test_stage_start_recomputes_after_the_prepare(self):
+        self.follow_up_review_state()
+        self.stamp("review_complete", 10)
+        pre = driver.route(TICKET, False)["reviewer_idle_s"]
+        code, j = self.start()
+        self.assertEqual((code, j["step"], j["ran"]), (0, "review-prepare", True))
+        self.assertIsInstance(j["reviewer_idle_s"], int)
+        self.assertGreaterEqual(j["reviewer_idle_s"], pre)
+        self.assertEqual(list(j).index("reviewer_idle_s"), list(driver.route(TICKET, False)).index("reviewer_idle_s"))
+
+    def test_stage_start_recompute_includes_prepare_duration(self):
+        self.follow_up_review_state()
+        self.stamp("review_complete", 10)
+        real = driver._run_captured
+        later = datetime.now() + timedelta(seconds=200)
+
+        with mock.patch.object(driver, "datetime", wraps=datetime) as dt:
+            def slow(ticket, step):
+                out = real(ticket, step)
+                dt.now.return_value = later  # clock moves while the prepare runs
+                return out
+
+            with mock.patch.object(driver, "_run_captured", slow):
+                code, j = self.start()
+        self.assertTrue(j["ran"])
+        self.assertGreaterEqual(j["reviewer_idle_s"], 200)
+
+    def test_held_fix_prepare_keeps_null(self):
+        self.approved_architect()
+        self.write("dev/implementation_report.md", REPORT)
+        self.write("review/review_report.json", {"decision": "request_changes", "issues": []})
+        ai_run.complete_stage(TICKET, "review_complete", "Reviewer decision: request_changes")
+        code, j = self.start("--max-fix-round", "0")
+        self.assertEqual((code, j["step"], j["held"], j["ran"]), (0, "dev-fix-prepare", "fix_round_cap", False))
+        self.assertIsNone(j["reviewer_idle_s"])
 
 
 class DispatchFlagTests(DriverCase):
@@ -466,6 +633,22 @@ class AiWrapAndFacadeTests(DriverCase):
         self.assertEqual(j, driver.route(TICKET, False))
         self.assertEqual(list(j)[-1], "reviewer_idle_s")
         self.assertIsNone(j["reviewer_idle_s"])
+        self.assertEqual(hashlib.sha256(self.status_bytes()).hexdigest(), before)
+
+    def test_ai_wrap_follow_up_review_is_numeric_and_read_only(self):
+        self.approved_architect()
+        self.write("dev/implementation_report.md", REPORT)
+        self.write("review/review_report.json", {"decision": "request_changes", "issues": []})
+        ai_run.complete_stage(TICKET, "review_complete", "Reviewer decision: request_changes")
+        ai_run.complete_stage(TICKET, "dev_fix_complete")
+        (self.run_dir / "review" / "review_report.json").unlink()
+        before = hashlib.sha256(self.status_bytes()).hexdigest()
+        r = self.run_py("ai_wrap.py", "next", TICKET, "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        j = json.loads(r.stdout)
+        self.assertEqual(j["step"], "review-prepare")
+        self.assertIsInstance(j["reviewer_idle_s"], int)
+        self.assertEqual(list(j)[-1], "reviewer_idle_s")
         self.assertEqual(hashlib.sha256(self.status_bytes()).hexdigest(), before)
 
     def test_ai_wrap_epic_route_carries_null_key(self):

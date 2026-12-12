@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -199,6 +200,33 @@ def _simple_gate(done: List[Dict], marker: str, gate: str, ok: str) -> int:
     return count
 
 
+# Follow-up review prepare step -> the review-complete stage that precedes it.
+_REVIEW_ANCHORS = {
+    "architect-review-prepare": "architect_review_complete",
+    "review-prepare": "review_complete",
+}
+
+
+def reviewer_idle_s(
+    step: str, history: List[Dict], epic: bool, now: Optional[datetime] = None,
+) -> Optional[int]:
+    """Seconds since the last completed review of the gate, for a follow-up review prepare; else None."""
+    anchor = _REVIEW_ANCHORS.get(step)
+    if epic or anchor is None or not isinstance(history, list):
+        return None
+    for h in reversed(history):
+        if isinstance(h, dict) and h.get("stage") == anchor and h.get("status") == "done":
+            try:
+                then = datetime.fromisoformat(h["time"])
+            except (KeyError, TypeError, ValueError):
+                return None
+            try:
+                return max(0, int(((now or datetime.now()) - then).total_seconds()))
+            except TypeError:  # timezone-aware value against the naive local clock
+                return None
+    return None
+
+
 def _last_prepare_done(history: List[Dict], prepare_stage: str) -> bool:
     for h in reversed(history):
         if h.get("stage") == prepare_stage:
@@ -273,6 +301,7 @@ def route(ident: str, epic: bool) -> Dict:
 
     if kind == "prepare":
         out["next_complete"] = prepare_to_complete[step]
+        out["reviewer_idle_s"] = reviewer_idle_s(step, history, epic)
         out["prompt_path"] = None if forced_prepare else prompt.as_posix()
     else:
         out["missing_outputs"] = missing_outputs(step, ident, epic)
@@ -350,6 +379,8 @@ def stage_start(ticket: str, max_fix_round: Optional[int] = None) -> Tuple[Dict,
         status = load_status(ticket)
         history = status.get("history") or []
         last = history[-1] if history else None
+        # Recomputed after the prepare: review-prepare runs the scripted tests first.
+        r["reviewer_idle_s"] = reviewer_idle_s(r["step"], history, False)
         r["state"] = status.get("state")
         r["current_stage"] = status.get("current_stage")
         r["last_history"] = (
