@@ -265,7 +265,7 @@ Pipeline order: analysis -> analysis review (fix loop) -> design -> design revie
 ## Architect writes
 
 - `architect/task_spec.md` — technical restatement of requirement, scope, impacted modules
-- `architect/design_note.md` — implementation approach, data/API flow, trade-offs
+- `architect/design_note.md` — files to touch, context pack (key signatures, patterns to reuse, rejected options), implementation approach, data/API flow, trade-offs
 - `architect/acceptance_criteria.md` — testable success, validation, and failure cases
 - `architect/assumptions.md` — explicit unknowns and ambiguities
 
@@ -273,8 +273,9 @@ Pipeline order: analysis -> analysis review (fix loop) -> design -> design revie
 
 - Code changes directly in the repo
 - `dev/implementation_report.md` — summary, files modified, decisions, tests run
-  - On initial dev: write the full report
-  - On each fix round: **append** a new `## Fix Round N` section; never erase previous rounds
+  - On initial dev: write the full report, including mandatory `## Verification Evidence` (neutral facts only) and `## Architecture Impact`
+  - On each fix round: **append** a new `## Fix Round N` section; never erase previous rounds; update `## Verification Evidence` in place
+- Reviewer and QA prompts list a neutral input set (`task_spec.md`, `acceptance_criteria.md`, `assumptions.md`, ticket `input.md`, `review/test_results.md`, git diff) and the runner inlines only the `## Verification Evidence` and `## Architecture Impact` slices; the implementation report, design note and architect review are not listed (prompt-level rule, not runner-enforced)
 
 ## Reviewer writes
 
