@@ -20,6 +20,7 @@ generation for every agent role, output verification, and stage routing. Everyth
   `domains.<name>.{paths, skills}` used to scope prompts per domain/role.
 - `.ai/skills/<domain>/<skill>/SKILL.md` — domain skill files wired into role prompts via
   `project_config.json`'s `skills` lists.
+- `.ai/skills/workflow/recurring_findings/SKILL.md` — recurring-findings checklist (design + code checks), listed in `skills.architect` and `skills.developer`; reaches architect-review, distiller and arch_init prompts via the architect alias. Hand-maintained, not runner-refreshed.
 - `.ai/templates/` — example architect artifact/report templates (not injected automatically).
 - Files-to-touch map: architect writes `## Files To Touch` first in `design_note.md` (template `.ai/templates/design_note.md`; from files already read, uninspected = `unverified`); developer starts from it and records `## Map Deviations` (`none` / `none (no map)`) in the implementation report; architect_reviewer checks it (missing on non-trivial or contradictory = medium, never `block`). Guidance only, no runner enforcement.
 - `.ai/bin/ai_wrap.py` — read-only sidecar (imports `route`/`fix_round`/`missing_outputs` from the driver via `ai_run`; adds key `reviewer_idle_s`, last in the route, `int | null`): `next|epic-next <ID> --json` (step, kind, prompt_path,
@@ -90,6 +91,8 @@ Resume policy (`/start-ticket`, restated in `/autopilot-ticket`; D6 of epic-002,
 ## Gotchas / Invariants
 
 - `status: current` (ADR-007, reviewer independence): `dev_complete`/`dev_fix_complete` require `## Verification Evidence` in the implementation report. `dev_qa_stages._neutral_inputs` + `context.section_body` give review/QA prompts a neutral input set and inline only the Verification Evidence and Architecture Impact slices (legacy report without the section is listed whole). Reviewer/qa role files carry an input-independence rule; architect/architect_reviewer/developer carry the Context Pack contract (`## Context Pack` in `.ai/templates/design_note.md`). Prompt-level only, not runner-enforced; Context Pack has no runner check.
+
+- `status: current` (EPIC-002-US-008, round-one completeness): `architect_reviewer`/`reviewer`/`qa` role files carry a `ROUND-ONE COMPLETENESS` block; findings a first pass should have caught are tagged `[missed in round 1]` (measurement-only: never suppresses or lowers severity, placed first when stacked) and this overrides the runner's narrower follow-up-review wording. `epic_planner`/`epic_breakdown_reviewer` carry four ticket specification criteria (`TICKET SPECIFICATION CRITERIA`/`CHECK`). Prompt-level only, no runner check.
 
 - `role_file_map` (which agent instruction file to load) and `skills_role` (which domain skill
   list to load) are two separate keying decisions inside `build_role_prompt` — adding a role to
