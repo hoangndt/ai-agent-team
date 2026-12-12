@@ -1,8 +1,8 @@
 ---
 id: ADR-005
-status: proposed
+status: accepted
 epic: epic-002-cost-efficient-workflow
-tickets: []
+tickets: [EPIC-002-US-005-stage-driver-subcommands]
 supersedes: ""
 ---
 

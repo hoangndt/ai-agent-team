@@ -16,7 +16,7 @@ The operator who invoked this command has granted you **standing authority** to 
 ## Hard rules
 
 - Never `git push` except the single plain Finalize push to `origin` (Finalize step 5, push mode), never use `--force` / `--force-with-lease`, never `--no-verify`, never `reset --hard`, never delete a branch, never `pkill` or `killall`. Never run a destructive command to get past an obstacle.
-- During Create and Drive the `start-ticket` Hard rules stay fully in force: you NEVER write or edit files under `.ai/runs/` or `.ai/epics/`; you NEVER use `next --run`, `--run-auto`, `--auto`, `--auto-flow` or WezTerm; your only routing source is `python .ai/bin/ai_wrap.py next <TICKET> --json`; every `*-complete` is confirmed from `status.json` (the Confirm step), exit code alone is not enough. The "never commit" rule applies until Finalize; commits happen only in Finalize.
+- During Create and Drive the `start-ticket` Hard rules stay fully in force: you NEVER write or edit files under `.ai/runs/` or `.ai/epics/`; you NEVER use `next --run`, `--run-auto`, `--auto`, `--auto-flow` or WezTerm; your only routing source is `python .ai/bin/ai_run.py stage-start <TICKET> --json`, run with the maximum Bash timeout; every `*-complete` is confirmed by `stage-finish` from a fresh `status.json` read (the Confirm step: act on `confirmed`), exit code alone is not enough. The "never commit" rule applies until Finalize; commits happen only in Finalize.
 - You never invent a decision. Escalation is the default for any doubt.
 - The only files you create outside git are the Autopilot log (below). Never put credentials, tokens, cookies or secrets in any `Operator answered:` text, the Autopilot log or a commit body; record only that a credential was needed.
 
@@ -44,16 +44,16 @@ This file contains only overrides, the delegated-decision policy, the verificati
 
 | Original point | Autopilot behaviour |
 |---|---|
-| Fix-round cap reached (`fix_round >= 2`): "one extra round" / "abort" | Auto-grant exactly one extra round per gate; the next cap hit pings. |
-| `*-prepare` exits non-zero | Retry the same prepare once without asking; a second failure pings with stderr. Never run the paired complete. |
+| Fix-round cap reached (`stage-start` returns `held: "fix_round_cap"`): "one extra round" / "abort" | Auto-grant exactly one extra round per gate by re-calling `stage-start` with `--max-fix-round` raised by one; the next cap hit pings. |
+| `*-prepare` exits non-zero (`stage-start` returns `ran: false` and an `error`) | Re-call `stage-start` once without asking (it routes to the same prepare); a second failure pings with the `error`. Never run the paired complete. |
 | Sub-agent errored, stalled (for example on a permission prompt) or returned no report | Re-dispatch once; a second failure pings. |
-| `*-complete` non-zero or Confirm mismatch | One "re-dispatch sub-agent then complete" attempt; then ping. |
+| `*-complete` non-zero or Confirm mismatch (`stage-finish` returns `confirmed: false`) | One "re-dispatch sub-agent then complete" attempt; then ping. |
 | Resume case 4(b) with `missing_outputs == []` (content failure) | Ping (needs judgement). |
 | Distill `[BLOCK]` or a second `distill_prepare` | Ping (the operator trims `system-overview.md`). |
 | Report gate PAUSED | Delegated gate policy below instead of the operator question. |
 | Report gate MALFORMED | Re-dispatch once for a proper report; then ping. |
 | create-ticket ambiguity, missing MCP, failing MCP | Ping. |
-| `prompt_path` null where a dispatch is required, or `ai_wrap.py` output still not valid JSON after the rtk proxy retry | Treat as a failed step: retry once, then ping (item 5). |
+| `prompt_path` null where a dispatch is required, or `stage-start` output still not valid JSON after the rtk proxy retry | Treat as a failed step: retry once, then ping (item 5). |
 
 ## When you ping (exhaustive list)
 

@@ -385,6 +385,10 @@ Manual equivalents: `epic-init`, `epic-next <EPIC> [--run|--run-auto]`, `epic-st
 
 `python3 .ai/bin/ai_wrap.py next <TICKET> --json`, `epic-next <EPIC> --json` and `validate-id <ID>` print routing data (step, prompt path, model, effort, fix round) without changing any state. The slash commands are built on it.
 
+### Stage driver (`stage-start` / `stage-finish`)
+
+`python3 .ai/bin/ai_run.py stage-start <TICKET> --json [--max-fix-round N]` computes the route (the same fields as `ai_wrap.py next --json`), runs the routed `*-prepare` step and prints one JSON line with `ran`, `prompt_path`, `dispatch_path` (the per-ticket `current_prompt.md` alias when it is byte-identical to the stage prompt, else the stage path) and `dispatch`. With `--max-fix-round N` a fix step already at round `N` is not run and returns `held: "fix_round_cap"`. A complete or done route runs nothing. `python3 .ai/bin/ai_run.py stage-finish <TICKET> <complete-step> --json` refuses (non-zero, no change) unless the step is the one currently routed, runs it, confirms it from a fresh `status.json` read and prints `confirmed`, `completed`, the checked `current_stage` / `last_history`, the review/QA `gates`, `distill`, `distill_skipped` and `next`; exit code mirrors `confirmed`. `/start-ticket` and `/autopilot-ticket` make these two calls around each agent dispatch; the existing per-step commands and `next --run` are unchanged.
+
 ---
 
 ## 8. Upgrading and syncing many projects

@@ -148,7 +148,7 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertEqual(
             set(j),
             {"ticket", "step", "kind", "prompt_path", "model", "effort", "next_complete", "fix_round",
-             "missing_outputs", "state", "current_stage", "last_history"},
+             "missing_outputs", "state", "current_stage", "last_history", "reviewer_idle_s"},
         )
         self.assertEqual((j["kind"], j["step"]), ("prepare", "architect-prepare"))
         self.assertEqual(j["next_complete"], "architect-complete")

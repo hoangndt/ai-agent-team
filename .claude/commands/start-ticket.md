@@ -3,7 +3,7 @@ description: Drive a ticket through the whole workflow in this session, one fres
 argument-hint: <TICKET> [--until <stage>]
 ---
 
-You are the **orchestrator** for ticket workflow `$ARGUMENTS`. The runner (`.ai/bin/ai_run.py`) owns state; sub-agents do the stage work; you route, relay gates to the operator, and confirm results. Run everything from the repo root.
+You are the **orchestrator** for ticket workflow `$ARGUMENTS`. The runner (`.ai/bin/ai_run.py`) owns state; sub-agents do the stage work; you route, relay gates to the operator, and act on the runner's confirmation. Run everything from the repo root. Each stage is three calls: `stage-start`, the Agent/SendMessage dispatch, `stage-finish`.
 
 ## Parse arguments
 
@@ -17,34 +17,37 @@ You are the **orchestrator** for ticket workflow `$ARGUMENTS`. The runner (`.ai/
 
 - You NEVER write or edit files under `.ai/runs/` or `.ai/epics/`. Only runner commands and sub-agents change run state.
 - You NEVER stage, commit, or push with git.
-- You NEVER use `next --run`, `--run-auto`, `--auto`, `--auto-flow`, or WezTerm. Every runner step is invoked by its explicit step name: `python .ai/bin/ai_run.py <step> <TICKET>`.
-- Your only routing source is `python .ai/bin/ai_wrap.py next <TICKET> --json` (read-only, one JSON line). If stdout is not valid JSON, retry once with `rtk proxy python .ai/bin/ai_wrap.py next <TICKET> --json`; still invalid → show the raw output and stop.
+- You NEVER use `next --run`, `--run-auto`, `--auto`, `--auto-flow`, or WezTerm. Runner steps run only through `python .ai/bin/ai_run.py stage-start <TICKET> --json [--max-fix-round N]` and `python .ai/bin/ai_run.py stage-finish <TICKET> <complete-step> --json`; never invoke a `*-prepare` or `*-complete` step by name.
+- Your only routing source is `python .ai/bin/ai_run.py stage-start <TICKET> --json` (one JSON line on stdout). Run it with the maximum Bash timeout (600000 ms): `review-prepare` runs the project tests. If stdout is not valid JSON, retry once with `rtk proxy python .ai/bin/ai_run.py stage-start <TICKET> --json`; still invalid → run `python .ai/bin/ai_wrap.py next <TICKET> --json` (read-only, diagnosis only), show both raw outputs and stop. `ai_wrap.py` is never a routing source here.
 - You never waive, downgrade or skip a QUESTIONS/ASSUMPTIONS/BLOCKERS item; only the operator can.
-- Do not read whole prompt or report files. You read only decision JSON (`architect_review.json`, `review_report.json`, `qa_report.json`) to show issues to the operator.
+- Do not read whole prompt or report files. Gate decisions and issues come from the `stage-finish` JSON (`gates`), never from the decision files.
 
 ## JSON fields
 
-`ticket, step, kind (prepare|complete|done), prompt_path, model, effort, next_complete, fix_round, missing_outputs, state, current_stage, last_history {stage,status}`.
+`stage-start`: `ticket, step, kind (prepare|complete|done), ran, held, error, warnings, prompt_path, dispatch_path, dispatch, model, effort, next_complete, fix_round, missing_outputs, state, current_stage, last_history {stage,status}, reviewer_idle_s` (`reviewer_idle_s` is reserved; ignore it). `ran == true` means the prepare step already ran; `held == "fix_round_cap"` means nothing ran; `dispatch` (bool) is present only on `kind == complete`.
+
+`stage-finish`: `ticket, step, confirmed, completed [steps run], refused, expected, error, state, current_stage, last_history {stage,status}, gates {<step>: {decision, issues, (qa) missing_tests, risks}}, distill (retry|blocked|null), distill_skipped, next`.
 
 ## Loop
 
 Repeat until `kind == done`, an abort, or `--until` is satisfied:
 
-1. `j = ai_wrap.py next <TICKET> --json`.
-2. **kind == done**: confirm the last stage per "Confirm" below, report the ticket as finished (review approve, QA pass, distill done or skipped; nothing is merged or committed by you), stop.
-3. **kind == prepare**:
-   1. If `j.fix_round` is not null and `>= 2` (a `*-fix-prepare` step): ask via AskUserQuestion — "one extra round" / "abort". Abort → stop and print the resume command `/start-ticket <TICKET>`. The cap is a constant of 2 per gate; there is no accept-as-is option.
-   2. Run `python .ai/bin/ai_run.py <j.step> <TICKET>`. **Non-zero exit → dispatch nothing.** Show stderr, ask "retry prepare" / "abort". Retry = re-run the SAME prepare step (only after the operator fixed the cause); never run the paired complete, never `next --run`.
-   3. Prompt path = `j.prompt_path`. If null (failed-prepare retry), re-run `ai_wrap.py next --json` and use its `prompt_path` (must be non-null; else stop and show the error).
-   4. Dispatch (below), pass the Report gate (mandatory, below), then run `python .ai/bin/ai_run.py <j.next_complete> <TICKET>` and Confirm.
-4. **kind == complete** (resume entry: the session died or a step failed). Decide from `j.last_history`, NOT from `missing_outputs`:
+1. `j = stage-start <TICKET> --json --max-fix-round 2`. The cap is a constant of 2 per gate; there is no accept-as-is option.
+2. **`j.held == "fix_round_cap"`** (a `*-fix-prepare` step, nothing ran): ask via AskUserQuestion — "one extra round" / "abort". Extra round → re-call `stage-start` with `--max-fix-round` raised by one for that call only. Abort → stop and print the resume command `/start-ticket <TICKET>`.
+3. **`j.ran == false` with `j.error`** (non-zero exit): the prepare failed, dispatch nothing. Show `j.error`, ask "retry prepare" / "abort". Retry = call `stage-start` again (it routes to the SAME prepare, only after the operator fixed the cause); never call `stage-finish` for it.
+4. **kind == done**: confirm the last stage per "Confirm" below, report the ticket as finished (review approve, QA pass, distill done or skipped; nothing is merged or committed by you), stop.
+5. **kind == prepare, `j.ran == true`**: dispatch on `j.dispatch_path` (below), pass the Report gate (mandatory, below), then run `stage-finish <TICKET> <j.next_complete> --json` and Confirm.
+6. **kind == complete** (resume entry: the session died or a step failed; nothing ran). Decide from `j.last_history`, NOT from `missing_outputs`:
    - (a) `last_history == {stage: <paired prepare stage>, status: done}` → prepare ran but no complete since: ALWAYS dispatch with the resume addendum, even if `missing_outputs == []`.
    - (b) `last_history == {stage: <this complete's stage>, status: failed}` → if `missing_outputs` non-empty and `prompt_path` non-null: dispatch with resume addendum. If `missing_outputs == []`: content failure; show the runner error (status.json history note) and ask "retry complete" / "re-dispatch then complete" / "abort". No blind retry loop.
    - (c) anything else → dispatch if `prompt_path` non-null.
    - `prompt_path` null where dispatch is required → show error, ask, do not dispatch.
-   - After the dispatch + Report gate (mandatory, below), run `python .ai/bin/ai_run.py <j.step> <TICKET>` (explicit) and Confirm. A stage whose `last_history` is `{<paired prepare>, done}` always re-dispatches (4(a)), so a session aborted at the gate resumes at a dispatch, never at a bare complete.
-5. After a stage completes, if `--until` names it, print the resume command and stop. Stage mapping: `architect` = `architect-complete`, `architect-review` = `architect-review-complete`, `dev` = `dev-complete`, `review` = `review-complete`, `qa` = `qa-complete`, `distill` = `distill-complete`. When `status.json` has `distill_skipped`, the ticket is already `done` with no distill stage: for `--until distill`, stop as done and state "distill skipped (<reason>)".
-6. **Decision gates** after `architect-review-complete`, `review-complete`, `qa-complete`: read the decision JSON. `approve`/`pass` → continue. `request_changes`/`block`/`fail` → show issues (severity, file, message) briefly and continue the loop: the router yields the `*-fix-prepare` step (cap check in 3.1). Fix rounds may re-dispatch the previous same-role agent via SendMessage if available (recommended for dev-fix and architect-fix; the SendMessage uses the stage-path resume dispatch, never the alias); reviewers and QA always get a fresh agent.
+   - `j.dispatch == false` (unreachable until a merged review+QA stage exists): skip the dispatch and the Report gate, whose gate line already printed for the report of the agent that wrote the QA output, and run `stage-finish <TICKET> <j.step> --json` directly.
+   - After the dispatch + Report gate (mandatory, below), run `stage-finish <TICKET> <j.step> --json` and Confirm. A stage whose `last_history` is `{<paired prepare>, done}` always re-dispatches (a), so a session aborted at the gate resumes at a dispatch, never at a bare complete.
+7. After a stage completes (`stage-finish` confirmed), if `--until` names it, print the resume command and stop. Stage mapping: `architect` = `architect-complete`, `architect-review` = `architect-review-complete`, `dev` = `dev-complete`, `review` = `review-complete`, `qa` = `qa-complete`, `distill` = `distill-complete`. When `distill_skipped` is set, the ticket is already `done` with no distill stage: for `--until distill`, stop as done and state "distill skipped (<reason>)".
+8. **Decision gates** for each step in `completed` that has a `gates` entry (`architect-review-complete`, `review-complete`, `qa-complete`; a chained `qa-complete` appears here too): read `gates.<step>.decision`. `approve`/`pass` → continue. `request_changes`/`block`/`fail` → show `issues` (severity, file, message) briefly and continue the loop: the router yields the `*-fix-prepare` step (cap check in 2). Any other value (including null) → show the raw gate entry and continue; the router decides the next step. Fix rounds may re-dispatch the previous same-role agent via SendMessage if available (recommended for dev-fix and architect-fix; the SendMessage uses the stage-path resume dispatch, never the alias); reviewers and QA always get a fresh agent.
+
+A `stage-finish` run without a printed `[<step>] gate: clear` line is a protocol violation.
 
 ## Dispatch
 
@@ -52,13 +55,12 @@ Print `[<step>] model=<j.model> effort=<j.effort>` first. Then call the Agent to
 
 - `subagent_type: workflow-step`
 - `model: <j.model>`, `effort: <j.effort>`
-- prompt: `Read and execute .ai/runs/<TICKET>/current_prompt.md. Final message: the 4 labelled sections FILES WRITTEN, QUESTIONS, ASSUMPTIONS, BLOCKERS, with the literal word none when a section is empty.` Add the resume addendum when resuming: `Outputs may already be partly written; continue from current repo state, revise rather than redo.` Any `Operator answered:` text is appended after the primary prompt. The runner copies each prepared stage prompt to `current_prompt.md`, so the first message stays identical across stages and the cached prefix can be reused.
-- Alias guard: before dispatching, run the read-only check `cmp -s .ai/runs/<TICKET>/current_prompt.md <j.prompt_path>`. If it exits non-zero (alias absent or different, e.g. resume without a prepare, or a ticket prepared before the alias existed), dispatch `Read and execute <j.prompt_path>. Final message: the 4 labelled sections FILES WRITTEN, QUESTIONS, ASSUMPTIONS, BLOCKERS, with the literal word none when a section is empty.` instead (same addenda). The orchestrator never writes the alias or anything else under `.ai/runs/`; confirm completion from `status.json`, never from the alias.
+- prompt: `Read and execute <j.dispatch_path>. Final message: the 4 labelled sections FILES WRITTEN, QUESTIONS, ASSUMPTIONS, BLOCKERS, with the literal word none when a section is empty.` Add the resume addendum when resuming: `Outputs may already be partly written; continue from current repo state, revise rather than redo.` Any `Operator answered:` text is appended after the primary prompt. `j.dispatch_path` is the per-ticket alias when the runner found it byte-identical to the stage prompt, else the stage path; the runner copies each prepared stage prompt to that alias, so the first message stays identical across stages and the cached prefix can be reused. The orchestrator never writes the alias or anything else under `.ai/runs/`; confirm completion from the `stage-finish` JSON, never from the alias.
 - Resumed agents (SendMessage to a previous agent: dev-fix, architect-fix, operator-answer re-dispatch): NEVER use the alias. The alias path is unchanged from the agent's earlier read, so it would assume the content is unchanged and skip the re-read. Send `Read and execute <j.prompt_path>. This prompt file changed since you last read it; re-read it in full before acting. Final message: the 4 labelled sections FILES WRITTEN, QUESTIONS, ASSUMPTIONS, BLOCKERS, with the literal word none when a section is empty.` (the `Operator answered:` text, if any, is appended after it). The alias is for NEW agents (fresh Agent dispatches) only, including the fresh-Agent fallback of a re-dispatch.
 
 Every stage gets a NEW agent (independent Architect/Developer/Reviewer/QA). If the Agent tool rejects the `effort` parameter: switch to `subagent_type: workflow-step-medium` or `workflow-step-high` matching `j.effort` (medium → medium, high → high, else high) and warn once, visibly: "effort param unavailable, using tier agents". If those also fail, drop to model-only and warn once.
 
-A sub-agent that errors, stalls on a permission prompt, or returns no report is a failed step: do not run the complete blindly; ask "retry dispatch" / "abort".
+A sub-agent that errors, stalls on a permission prompt, or returns no report is a failed step: do not run `stage-finish` blindly; ask "retry dispatch" / "abort".
 
 ## Report gate (mandatory, before any `*-complete`)
 
@@ -76,14 +78,15 @@ Run this immediately after EVERY Agent/SendMessage return: first dispatch, resum
 6. **Clear.** Print `[<step>] gate: clear`, then run the complete. A complete run without a printed gate line is a protocol violation.
 7. **No triage.** You never decide an item is non-blocking, minor or ignorable; you never trim, reorder or summarize items away; only the operator can waive one. You never write files to record decisions (the agent records them under `## Operator decisions`). `status.json` stays untouched until `*-complete` succeeds. Operator-accepted assumptions may appear in the one-line stage summary.
 
-## Confirm (after EVERY explicit complete; exit code alone is not enough)
+## Confirm (after EVERY `stage-finish`; exit code alone is not enough)
 
-Re-run `ai_wrap.py next <TICKET> --json` and require ALL of: `state != "failed"`, `current_stage == <the complete step with - as _>`, and `last_history == {stage: <that stage>, status: done}`. This applies equally when `kind == done` (a done result never skips this check). Mismatch → failed-step handling, with one exception:
+Act on `confirmed`, not on the exit code. `confirmed == true` means the runner re-read `status.json` after the complete and found `state != "failed"`, `current_stage` equal to the last complete run (with `-` as `_`) and `last_history == {stage: <that stage>, status: done}`; the raw `state`, `current_stage` and `last_history` it checked are echoed in the JSON. Print the stage line from them. For `kind == done` (a done route never skips the check) require `j.state != "failed"`, `j.last_history.status == "done"` and a `*_complete` `j.current_stage` from `stage-start`. Mismatch → failed-step handling, with these exceptions:
 
-- **Distill retry** (`distill-complete`): if `current_stage == "distill_prepare"` and `state != failed`, the runner re-prepared a compress prompt (exit 0). That is NOT done. Dispatch the distiller once on the fresh `prompt_path` from `next --json`, pass the Report gate, then run `distill-complete` again. At most ONE distiller re-dispatch per `/start-ticket` invocation; any further `distill_prepare` outcome goes to the operator.
-- **Distill terminal BLOCK** (`state == failed` and/or `[BLOCK]` in output, exit code 0): failed step. Show the `[BLOCK]` text and the cap-exceeded file (`.ai/runs/<TICKET>/fix/vault_cap_exceeded.md`). Ask "operator trims `system-overview.md` by hand, then retry `distill-complete`" / "abort". Never report done, never loop.
+- **Refused** (`refused == true`): the step was not the routed complete and nothing ran. Show `error`/`expected`, call `stage-start` once to re-route, never retry the refused step.
+- **Distill retry** (`distill == "retry"`): the runner re-prepared a compress prompt (exit non-zero, `confirmed == false`). That is NOT done. Call `stage-start` (it routes `distill-complete`), dispatch the distiller once on `j.dispatch_path` with the resume addendum, pass the Report gate, then run `stage-finish <TICKET> distill-complete` again. At most ONE distiller re-dispatch per `/start-ticket` invocation; any further `distill == "retry"` goes to the operator.
+- **Distill terminal BLOCK** (`distill == "blocked"`): failed step. Show the `error`/`[BLOCK]` text and the cap-exceeded file (`.ai/runs/<TICKET>/fix/vault_cap_exceeded.md`). Ask "operator trims `system-overview.md` by hand, then retry `stage-finish <TICKET> distill-complete`" / "abort". Never report done, never loop.
 
-**Failed-step handling** (complete non-zero or Confirm mismatch): show stderr, ask "retry complete" / "re-dispatch sub-agent then complete" / "abort". The runner has recorded `failed` in `status.json` (recoverable); a later successful explicit complete records `done`. Never retry via `next --run`.
+**Failed-step handling** (`confirmed == false`, not covered above): show `error` and the echoed `current_stage`/`last_history`, ask "retry complete" / "re-dispatch sub-agent then complete" / "abort". "Retry complete" = run the same `stage-finish <TICKET> <step>` again. The runner has recorded `failed` in `status.json` (recoverable); a later successful complete records `done`. Never retry via `next --run`.
 
 ## Output style
 

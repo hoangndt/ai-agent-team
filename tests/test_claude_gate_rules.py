@@ -180,29 +180,69 @@ class AgentRules(unittest.TestCase):
 
 
 class DispatchAliasRules(unittest.TestCase):
-    ALIAS = "Read and execute .ai/runs/<TICKET>/current_prompt.md. " + DISPATCH_SHAPE
-    FALLBACK = "Read and execute <j.prompt_path>. " + DISPATCH_SHAPE
+    NEW_AGENT = "Read and execute <j.dispatch_path>. " + DISPATCH_SHAPE
     RESUME = ("Read and execute <j.prompt_path>. This prompt file changed since you last read it; "
               "re-read it in full before acting. " + DISPATCH_SHAPE)
 
-    def test_start_ticket_dispatches_alias_with_guarded_fallback(self):
-        t = (ROOT / ".claude/commands/start-ticket.md").read_text()
-        self.assertIn(self.ALIAS, t)
-        self.assertIn("cmp -s .ai/runs/<TICKET>/current_prompt.md <j.prompt_path>", t)
-        self.assertIn(self.FALLBACK, t)
+    def start_ticket(self):
+        return (ROOT / ".claude/commands/start-ticket.md").read_text()
+
+    def test_start_ticket_dispatches_on_dispatch_path_without_cmp(self):
+        t = self.start_ticket()
+        self.assertIn(self.NEW_AGENT, t)
+        self.assertEqual(t.count(self.NEW_AGENT), 1)
+        self.assertNotIn("cmp -s", t)
+        self.assertNotIn("Read and execute .ai/runs/<TICKET>/current_prompt.md", t)
         self.assertEqual(t.count("Read and execute <prompt_path>"), 0)
-        self.assertEqual(t.count(self.FALLBACK), 1)
-        self.assertEqual(t.count("Read and execute <j.prompt_path>"), 2)
+        self.assertEqual(t.count("Read and execute <j.prompt_path>"), 1)
         self.assertIn("never writes the alias or anything else under `.ai/runs/`", t)
-        self.assertIn("confirm completion from `status.json`", t)
+        self.assertIn("confirm completion from the `stage-finish` JSON", t)
 
     def test_resumed_agents_use_stage_path_not_alias(self):
-        t = (ROOT / ".claude/commands/start-ticket.md").read_text()
+        t = self.start_ticket()
         self.assertIn(self.RESUME, t)
         self.assertIn("NEVER use the alias", t)
         self.assertIn("The alias is for NEW agents", t)
         self.assertIn("stage-path resume dispatch", t)
-        self.assertEqual(t.count("Read and execute .ai/runs/<TICKET>/current_prompt.md"), 1)
+
+    def test_start_ticket_runs_the_driver(self):
+        t = self.start_ticket()
+        for marker in (
+            "python .ai/bin/ai_run.py stage-start <TICKET> --json",
+            "maximum Bash timeout (600000 ms)",
+            "stage-finish <TICKET> <j.next_complete> --json",
+            "Act on `confirmed`, not on the exit code",
+            "A `stage-finish` run without a printed `[<step>] gate: clear` line is a protocol violation.",
+            "`j.held == \"fix_round_cap\"`",
+            "`--max-fix-round` raised by one",
+            "`gates.<step>.decision`",
+            "`j.dispatch == false`",
+            "`distill == \"retry\"`",
+            "`distill == \"blocked\"`",
+            "`refused == true`",
+        ):
+            self.assertIn(marker, t, marker)
+        for step in ("`stage-start`", "`stage-finish`"):
+            self.assertGreaterEqual(t.count(step), 3)
+
+    def test_start_ticket_forbids_runner_bypass_and_wrap_routing(self):
+        t = self.start_ticket()
+        hard = t.split("## Hard rules")[1].split("\n## ")[0]
+        self.assertIn("NEVER use `next --run`", hard)
+        self.assertIn("never invoke a `*-prepare` or `*-complete` step by name", hard)
+        self.assertIn("`ai_wrap.py` is never a routing source here", hard)
+        self.assertNotIn("ai_wrap.py next <TICKET> --json` (read-only, one JSON line)", t)
+
+    def test_report_gate_section_is_before_stage_finish_and_unchanged_in_shape(self):
+        t = self.start_ticket()
+        self.assertLess(t.index("## Report gate (mandatory"), t.index("## Confirm"))
+        self.assertIn("Print `[<step>] gate: clear`, then run the complete.", t)
+
+    def test_ticket_status_stays_read_only(self):
+        t = (ROOT / ".claude/commands/ticket-status.md").read_text()
+        self.assertIn("Read-only: modify nothing.", t)
+        self.assertIn("never `ai_run.py stage-start`", t)
+        self.assertIn("Continue with: /start-ticket <TICKET>", t)
 
     def test_other_commands_hold_no_ticket_dispatch_string(self):
         for name in ("autopilot-ticket", "create-ticket"):

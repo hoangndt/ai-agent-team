@@ -1,7 +1,7 @@
 # Epic Story Status — EPIC-002 Cost-efficient agent workflow
 
 Epic: Lower the per-ticket cost of the ticket workflow without lowering quality
-Last updated: 2026-12-12 (US-004 done)
+Last updated: 2026-12-12 (US-005 done)
 
 ---
 
@@ -30,7 +30,7 @@ Last updated: 2026-12-12 (US-004 done)
 |----|-------|--------|--------|--------|
 | US-002 | Skip distill when the developer declares no architecture impact | ✅ | `EPIC-002-US-002-skip-distill-when-no-architecture-impact` | [report](.ai/runs/EPIC-002-US-002-skip-distill-when-no-architecture-impact/dev/implementation_report.md) |
 | US-003 | Run the configured test command in the runner and feed results to review and QA | ✅ | `EPIC-002-US-003-scripted-test-run-evidence` | [report](.ai/runs/EPIC-002-US-003-scripted-test-run-evidence/dev/implementation_report.md) |
-| US-005 | Stage driver subcommands for the orchestrator loop | ⬜ | — | — |
+| US-005 | Stage driver subcommands for the orchestrator loop | ✅ | `EPIC-002-US-005-stage-driver-subcommands` | [report](.ai/runs/EPIC-002-US-005-stage-driver-subcommands/dev/implementation_report.md) |
 | US-007 | Opt-in merged review and QA dispatch | ⬜ | — | — |
 
 ---
@@ -62,6 +62,6 @@ Last updated: 2026-12-12 (US-004 done)
 
 ## Progress Summary
 
-- Done: 4 / 10
+- Done: 5 / 10
 - In progress: 0 / 10
-- Not started: 6 / 10
+- Not started: 5 / 10
