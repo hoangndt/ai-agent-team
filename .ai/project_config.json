@@ -20,6 +20,7 @@
   },
   "domains": {
     "workflow": {
+      "test_command": "python3 -m unittest discover -s tests",
       "paths": [
         ".ai/bin/",
         ".ai/agents/",

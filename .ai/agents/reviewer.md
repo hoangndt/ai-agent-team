@@ -13,8 +13,13 @@ Read:
 - acceptance_criteria.md
 - assumptions.md
 - implementation_report.md
+- review/test_results.md (runner-produced test evidence)
 - changed_files.txt
 - git_diff.patch
+
+Test evidence:
+
+- Failing tests on changed code in `test_results.md` mean `request_changes` at minimum; when its status is `skipped`, `timeout` or `error`, run the relevant tests yourself and say so in `summary`
 
 Final output must be valid JSON when requested.
 

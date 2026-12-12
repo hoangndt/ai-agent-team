@@ -20,6 +20,7 @@ from .context import (
     ensure_non_empty_files, ensure_section_present, file_ref_list, vault_root,
 )
 from .distill_stages import architecture_impact_is_none
+from .test_run import qa_evidence_block, review_evidence_block, run_review_tests
 from .prompts import build_fix_context, build_qa_fix_context, build_role_prompt
 
 
@@ -306,6 +307,7 @@ def review_prepare(ticket: str) -> None:
         implementation_report_path(ticket),
     ]
     ensure_non_empty_files(required_inputs, "review_prepare", ticket)
+    run_review_tests(ticket)
 
     base_branch = get_base_branch()
     followup_mode = (
@@ -341,8 +343,7 @@ Follow-up review rules:
     task_instruction = f"""Work inside the current repository.
 
 Read these files:
-{file_ref_list(required_inputs)}{followup_block}
-
+{file_ref_list(required_inputs)}{followup_block}{review_evidence_block(ticket)}
 Git review context:
 - Compare the current branch against {base_branch}
 - Review the effective ticket delta, including committed changes
@@ -420,8 +421,7 @@ def qa_prepare(ticket: str) -> None:
     task_instruction = f"""Work inside the current repository.
 
 Read these files:
-{file_ref_list(required_inputs)}
-
+{file_ref_list(required_inputs)}{qa_evidence_block(ticket)}
 Git QA context:
 - Compare the current branch against {base_branch}
 - Evaluate the effective ticket delta, including committed changes
