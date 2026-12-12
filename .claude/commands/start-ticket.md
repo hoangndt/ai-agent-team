@@ -31,7 +31,7 @@ You are the **orchestrator** for ticket workflow `$ARGUMENTS`. The runner (`.ai/
 Repeat until `kind == done`, an abort, or `--until` is satisfied:
 
 1. `j = ai_wrap.py next <TICKET> --json`.
-2. **kind == done**: confirm the last stage per "Confirm" below, report the ticket as finished (review approve, QA pass, distill done; nothing is merged or committed by you), stop.
+2. **kind == done**: confirm the last stage per "Confirm" below, report the ticket as finished (review approve, QA pass, distill done or skipped; nothing is merged or committed by you), stop.
 3. **kind == prepare**:
    1. If `j.fix_round` is not null and `>= 2` (a `*-fix-prepare` step): ask via AskUserQuestion — "one extra round" / "abort". Abort → stop and print the resume command `/start-ticket <TICKET>`. The cap is a constant of 2 per gate; there is no accept-as-is option.
    2. Run `python .ai/bin/ai_run.py <j.step> <TICKET>`. **Non-zero exit → dispatch nothing.** Show stderr, ask "retry prepare" / "abort". Retry = re-run the SAME prepare step (only after the operator fixed the cause); never run the paired complete, never `next --run`.
@@ -43,7 +43,7 @@ Repeat until `kind == done`, an abort, or `--until` is satisfied:
    - (c) anything else → dispatch if `prompt_path` non-null.
    - `prompt_path` null where dispatch is required → show error, ask, do not dispatch.
    - After the dispatch + Report gate (mandatory, below), run `python .ai/bin/ai_run.py <j.step> <TICKET>` (explicit) and Confirm. A stage whose `last_history` is `{<paired prepare>, done}` always re-dispatches (4(a)), so a session aborted at the gate resumes at a dispatch, never at a bare complete.
-5. After a stage completes, if `--until` names it, print the resume command and stop. Stage mapping: `architect` = `architect-complete`, `architect-review` = `architect-review-complete`, `dev` = `dev-complete`, `review` = `review-complete`, `qa` = `qa-complete`, `distill` = `distill-complete`.
+5. After a stage completes, if `--until` names it, print the resume command and stop. Stage mapping: `architect` = `architect-complete`, `architect-review` = `architect-review-complete`, `dev` = `dev-complete`, `review` = `review-complete`, `qa` = `qa-complete`, `distill` = `distill-complete`. When `status.json` has `distill_skipped`, the ticket is already `done` with no distill stage: for `--until distill`, stop as done and state "distill skipped (<reason>)".
 6. **Decision gates** after `architect-review-complete`, `review-complete`, `qa-complete`: read the decision JSON. `approve`/`pass` → continue. `request_changes`/`block`/`fail` → show issues (severity, file, message) briefly and continue the loop: the router yields the `*-fix-prepare` step (cap check in 3.1). Fix rounds may re-dispatch the previous same-role agent via SendMessage if available (recommended for dev-fix and architect-fix; the SendMessage uses the stage-path resume dispatch, never the alias); reviewers and QA always get a fresh agent.
 
 ## Dispatch

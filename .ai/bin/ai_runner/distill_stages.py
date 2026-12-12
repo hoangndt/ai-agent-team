@@ -23,13 +23,8 @@ from .prompts import build_role_prompt
 # prepare/complete shape of every other stage. distill_complete enforces a single
 # shared retry round when vault line caps are exceeded.
 
-def _extract_architecture_impact(ticket: str) -> str:
-    """Slice the '## Architecture Impact' section out of implementation_report.md.
-
-    Falls back to embedding the whole report (with a note) if the heading is
-    absent — e.g. an older ticket that predates US-004.
-    """
-    report = read(implementation_report_path(ticket))
+def _architecture_impact_body(report: str) -> Optional[str]:
+    """Return the stripped '## Architecture Impact' body, or None when the heading is absent."""
     lines = report.splitlines()
     heading_re = re.compile(r"^## Architecture Impact\s*$")
     next_heading_re = re.compile(r"^#{1,2}\s")
@@ -41,10 +36,7 @@ def _extract_architecture_impact(ticket: str) -> str:
             break
 
     if start is None:
-        return (
-            "(No '## Architecture Impact' heading found in implementation_report.md; "
-            "falling back to the full report below.)\n\n" + report.strip()
-        )
+        return None
 
     end = len(lines)
     for j in range(start, len(lines)):
@@ -52,8 +44,68 @@ def _extract_architecture_impact(ticket: str) -> str:
             end = j
             break
 
-    body = "\n".join(lines[start:end]).strip()
+    return "\n".join(lines[start:end]).strip()
+
+
+def _extract_architecture_impact(ticket: str) -> str:
+    """Slice the '## Architecture Impact' section out of implementation_report.md.
+
+    Falls back to embedding the whole report (with a note) if the heading is
+    absent — e.g. an older ticket that predates US-004.
+    """
+    report = read(implementation_report_path(ticket))
+    body = _architecture_impact_body(report)
+
+    if body is None:
+        return (
+            "(No '## Architecture Impact' heading found in implementation_report.md; "
+            "falling back to the full report below.)\n\n" + report.strip()
+        )
+
     return body if body else "(Architecture Impact section present but empty.)"
+
+
+_IMPACT_LABEL_NONE_RE = re.compile(
+    r"^(components|data flows|invariants/constraints|adrs):\s*none$"
+)
+
+
+def _normalize_impact_line(line: str) -> str:
+    line = line.strip()
+    if line.startswith("- "):
+        line = line[2:]
+    line = re.sub(r"[*_`]", "", line).strip()
+    if line.endswith("."):
+        line = line[:-1]
+    return line.strip().lower()
+
+
+def _impact_body_is_none(body: Optional[str]) -> bool:
+    """True only for a lone `none` or exactly four labelled bullets that are each `none`."""
+    if not body:
+        return False
+    lines = [n for n in (_normalize_impact_line(l) for l in body.splitlines()) if n]
+    if len(lines) == 1:
+        return lines[0] == "none"
+    if len(lines) != 4:
+        return False
+    labels = []
+    for line in lines:
+        m = _IMPACT_LABEL_NONE_RE.match(line)
+        if not m:
+            return False
+        labels.append(m.group(1))
+    return len(set(labels)) == 4
+
+
+def architecture_impact_is_none(ticket: str) -> bool:
+    """Fail-closed: any read error, missing section or non-`none` content returns False."""
+    try:
+        return _impact_body_is_none(
+            _architecture_impact_body(read(implementation_report_path(ticket)))
+        )
+    except Exception:
+        return False
 
 
 def _distill_retry_state(ticket: str) -> Tuple[int, List[str]]:
