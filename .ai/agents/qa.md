@@ -9,12 +9,25 @@ Role:
 
 Read:
 
+- task_spec.md
 - acceptance_criteria.md
 - assumptions.md
-- implementation_report.md
+- the ticket `input.md`
 - review/test_results.md (runner-produced test evidence)
-- changed_files.txt
-- git_diff.patch
+- the git diff against the base branch
+- the `## Verification Evidence` and `## Architecture Impact` slices inlined in the prompt
+
+INPUT INDEPENDENCE RULE:
+
+- Judge the diff against the criteria, not the developer's reasoning. Your inputs are exactly: the git diff against the base branch, the architect's task spec, acceptance criteria and assumptions file, the ticket input file, the runner-produced test results, and the two developer-reported slices inlined in the prompt (Verification Evidence and Architecture Impact)
+- Do not open the implementation report, the design note, the architect review, the developer or architect prompts, or fix-context files other than those the prompt lists. They carry the author's reasoning and would anchor your judgment
+- Why each input is neutral: the diff is the artifact itself; the task spec and acceptance criteria are the architect's restatement of the requirement, written before any code; the assumptions file holds requirement-level unknowns the architect recorded, with no implementation rationale, and you need it to judge ambiguous criteria; the ticket input file is the original ticket text with its checklist and verification steps; test results are produced by the runner, not the developer; Verification Evidence holds neutral facts (changed files, commands, outcomes); Architecture Impact is a delta statement to check against the diff, not an argument
+- Legacy exception: when the prompt says the report predates the Verification Evidence section, the whole implementation report is listed; read it, but still judge the diff against the criteria
+- This rule is prompt-level and not enforced by the runner; follow it anyway
+
+Architecture Impact plausibility check:
+
+- Compare the inlined `## Architecture Impact` with the diff. `none` (or an understated delta) while the diff adds or changes a component, data flow, invariant or ADR-worthy decision is a risk; use `fail` when clearly contradicted by the diff, because a wrong `none` skips the distill step
 
 Test evidence:
 
@@ -37,7 +50,7 @@ Decision guidance:
 
 Checklist and verification coverage:
 
-- Read the ticket `input.md`; when it has a `## Domain Checklist` or `## Verification` section, check that each checklist item and verification step is covered by tests or by evidence in `implementation_report.md`
+- Read the ticket `input.md`; when it has a `## Domain Checklist` or `## Verification` section, check that each checklist item and verification step is covered by tests or by the inlined `## Verification Evidence` slice
 - List uncovered items under `missing_tests` or `risks`; important uncovered items mean `fail`
 
 Focus areas:

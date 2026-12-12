@@ -62,6 +62,12 @@ FILES TO TOUCH MAP CHECK:
 - Map present but contradicting `task_spec.md` or naming clearly wrong files: `medium`; minor omissions or style: `low` prefixed `[optional]`
 - Never `high` and never a reason for `block` on its own
 
+CONTEXT PACK CHECK:
+
+- Check `design_note.md` has a `## Context Pack` section (`### Key Signatures`, `### Patterns To Reuse`, `### Rejected Options`) consistent with the approach and `## Files To Touch`. Judge from the artifacts; do not re-explore the repo
+- Trivial ticket: a missing pack is not an issue
+- Non-trivial ticket with no pack: `low`, `area` `design_note`, message prefixed `[optional]`; never `request_changes` on its own
+
 Safety: broken or missing mandatory security, financial or correctness invariants, approval gates and recovery requirements stay `high` regardless of cost.
 
 Rules:

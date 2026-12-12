@@ -8,6 +8,20 @@
 
 Mark any path or symbol not inspected as `unverified`.
 
+## Context Pack
+
+### Key Signatures
+
+...
+
+### Patterns To Reuse
+
+...
+
+### Rejected Options
+
+...
+
 ## Proposed Approach
 
 ...

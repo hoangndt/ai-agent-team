@@ -25,10 +25,10 @@ Work must:
 
 FILES TO TOUCH MAP:
 
-- Start from `## Files To Touch` in `design_note.md`: read the listed files in one batched turn (offset/limit where an entry names a symbol) instead of searching for them
+- Start from `## Files To Touch` and `## Context Pack` (key signatures, patterns to reuse, rejected options) in `design_note.md`: read the listed files in one batched turn (offset/limit where an entry names a symbol) instead of searching for them
 - Verify cheaply: confirm each listed file/symbol exists and the stated pattern matches; check entries marked `unverified` first
 - Explore outside the map only when it is wrong or incomplete (missing file, renamed symbol, a needed caller or test not listed), never as a default first step
-- Add `## Map Deviations` to `implementation_report.md`: one line per correction (added file, wrong symbol, unused entry) with its reason, or `none` when the map held; write `none (no map)` and explore normally when `design_note.md` has no map. In fix rounds, update it in place only if the fix changed the deviations
+- Record corrections to the map or the Context Pack in `## Map Deviations` in `implementation_report.md`: one line per correction (added file, wrong symbol, unused entry) with its reason, or `none` when the map held; write `none (no map)` and explore normally when `design_note.md` has no map. In fix rounds, update it in place only if the fix changed the deviations
 
 IMPLEMENTATION MINIMALITY:
 
@@ -40,7 +40,7 @@ IMPLEMENTATION MINIMALITY:
 Multi-domain tickets:
 
 - When the ticket `input.md` has a `## Domain Checklist`, implement every item across all listed domains
-- When it has a `## Verification` section, add a `## Verification Evidence` section to `implementation_report.md` with evidence per verification step (command output, response, query result); state explicitly any step you could not run
+- When it has a `## Verification` section, include evidence per verification step (command output, response, query result) in `## Verification Evidence`; state explicitly any step you could not run
 - In fix rounds, update the evidence for any step affected by the fix
 
 Code comments:
@@ -67,8 +67,24 @@ When prompt asks for report file, write concise implementation report:
 3. Key decisions
 4. Assumptions followed
 5. Commands/tests run
-6. `## Architecture Impact` (mandatory, exact heading text)
-7. `## Map Deviations` (see FILES TO TOUCH MAP)
+6. `## Verification Evidence` (mandatory, exact heading text)
+7. `## Architecture Impact` (mandatory, exact heading text)
+8. `## Map Deviations` (see FILES TO TOUCH MAP)
+
+Keep your reasoning (decisions, assumptions, trade-offs) in Key decisions, Assumptions followed, `## Map Deviations` and fix-round sections. The reviewer and QA never see those sections; they see only `## Verification Evidence` and `## Architecture Impact`.
+
+### `## Verification Evidence` section
+
+Neutral facts only, so a reviewer who has not seen your reasoning can use it:
+
+- Changed files
+- Commands/tests run with their outcomes
+- Evidence per ticket verification step (command output, response, query result); state explicitly any step you could not run
+- No reasoning, justification, design rationale or rejected alternatives
+- Use `###` for subsections, never a `##` heading: the section ends at the next `##` heading
+- In fix rounds, update it in place so it reflects the current code; do not append a second copy
+
+`dev-complete`/`dev-fix-complete` fail the stage if this heading is missing or its body is empty.
 
 ### `## Architecture Impact` section
 

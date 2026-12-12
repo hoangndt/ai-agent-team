@@ -16,7 +16,7 @@ after a successful re-prepare to get the real path.
 `missing_outputs` is a file-presence check only. It never predicts whether the
 runner's `*-complete` step will pass. These completes also validate content:
 
-    dev-complete, dev-fix-complete            "## Architecture Impact" heading
+    dev-complete, dev-fix-complete            "## Architecture Impact" and "## Verification Evidence" headings
     architect-review/review/qa/epic-review    strict JSON parse + decision value
     epic-analysis-review/epic-breakdown-review  strict JSON parse + decision in the allowed set
     epic-breakdown-complete, epic-breakdown-fix-complete

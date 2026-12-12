@@ -3,11 +3,12 @@
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .paths import (
     acceptance_criteria_path, assumptions_path, design_note_path, dev_fix_prompt_path,
-    dev_prompt_path, fix_dir, implementation_report_path, previous_review_report_path,
+    dev_prompt_path, fix_dir, implementation_report_path, input_file,
+    previous_review_report_path,
     qa_prompt_path, qa_report_path, review_fix_context_path, review_prompt_path,
     review_report_path, task_spec_path,
 )
@@ -17,7 +18,8 @@ from .state import (
     set_artifact, set_runner, update_stage, write,
 )
 from .context import (
-    ensure_non_empty_files, ensure_section_present, file_ref_list, vault_root,
+    ensure_non_empty_files, ensure_section_present, file_ref_list, section_body,
+    vault_root,
 )
 from .distill_stages import architecture_impact_is_none
 from .test_run import qa_evidence_block, review_evidence_block, run_review_tests
@@ -46,6 +48,50 @@ After committing:
    - Report column: `[report]({report_link})`
 4. Update the "Last updated" header line (e.g. `Last updated: YYYY-MM-DD ({story_id} done)`).
 5. Recalculate the Progress Summary counts at the bottom.
+"""
+
+
+EVIDENCE_HEADING = "## Verification Evidence"
+IMPACT_HEADING = "## Architecture Impact"
+
+
+def _neutral_inputs(ticket: str) -> Tuple[List[Path], str]:
+    """Input list and inlined report slices for reviewer/QA prompts.
+
+    Only the Verification Evidence and Architecture Impact slices of the
+    implementation report are shown; a report without Verification Evidence
+    falls back to listing the whole report.
+    """
+    paths = [
+        task_spec_path(ticket),
+        acceptance_criteria_path(ticket),
+        assumptions_path(ticket),
+        input_file(ticket),
+    ]
+    report = read(implementation_report_path(ticket))
+    evidence = section_body(report, EVIDENCE_HEADING)
+    if not evidence:
+        print(
+            f"[WARN] {ticket}: implementation report has no '{EVIDENCE_HEADING}'; "
+            "review/QA independence rule not applied"
+        )
+        paths.append(implementation_report_path(ticket))
+        return paths, (
+            "\n\nIndependence rule could not be applied: this report predates the "
+            f"{EVIDENCE_HEADING} section, so the whole implementation report is listed above.\n"
+        )
+    impact = section_body(report, IMPACT_HEADING) or "(missing)"
+    return paths, f"""
+
+Developer-reported neutral slices (inlined by the runner; the implementation report is not listed and you must not open it):
+
+{EVIDENCE_HEADING}
+
+{evidence}
+
+{IMPACT_HEADING}
+
+{impact}
 """
 
 
@@ -83,6 +129,8 @@ The report must include:
 3. Key decisions
 4. Assumptions followed
 5. Commands/tests you ran
+6. `## Verification Evidence` (neutral facts only: changed files, commands/tests with outcomes, evidence per ticket verification step, steps not run; no reasoning; use `###` for subsections, never `##`)
+7. `## Architecture Impact`
 
 ## Git commit (required after writing the report)
 
@@ -235,6 +283,7 @@ Steps:
    - Commands/tests you ran
    - Review Issues Addressed (reference each issue explicitly)
    - QA Issues Addressed (reference each issue explicitly)
+3. Update `## Verification Evidence` in place so it reflects the current code (neutral facts only; use `###` for subsections, never `##`).
 
 ## Git commit (required after appending the fix-round section)
 
@@ -267,7 +316,13 @@ def dev_complete(ticket: str) -> None:
     ensure_non_empty_files([implementation_report_path(ticket)], "dev_complete", ticket)
     ensure_section_present(
         implementation_report_path(ticket),
-        "## Architecture Impact",
+        IMPACT_HEADING,
+        "dev_complete",
+        ticket,
+    )
+    ensure_section_present(
+        implementation_report_path(ticket),
+        EVIDENCE_HEADING,
         "dev_complete",
         ticket,
     )
@@ -286,7 +341,13 @@ def dev_fix_complete(ticket: str) -> None:
     )
     ensure_section_present(
         implementation_report_path(ticket),
-        "## Architecture Impact",
+        IMPACT_HEADING,
+        "dev_fix_complete",
+        ticket,
+    )
+    ensure_section_present(
+        implementation_report_path(ticket),
+        EVIDENCE_HEADING,
         "dev_fix_complete",
         ticket,
     )
@@ -308,6 +369,7 @@ def review_prepare(ticket: str) -> None:
     ]
     ensure_non_empty_files(required_inputs, "review_prepare", ticket)
     run_review_tests(ticket)
+    listed_inputs, slices_block = _neutral_inputs(ticket)
 
     base_branch = get_base_branch()
     followup_mode = (
@@ -343,7 +405,7 @@ Follow-up review rules:
     task_instruction = f"""Work inside the current repository.
 
 Read these files:
-{file_ref_list(required_inputs)}{followup_block}{review_evidence_block(ticket)}
+{file_ref_list(listed_inputs)}{slices_block}{followup_block}{review_evidence_block(ticket)}
 Git review context:
 - Compare the current branch against {base_branch}
 - Review the effective ticket delta, including committed changes
@@ -415,13 +477,14 @@ def qa_prepare(ticket: str) -> None:
         implementation_report_path(ticket),
     ]
     ensure_non_empty_files(required_inputs, "qa_prepare", ticket)
+    listed_inputs, slices_block = _neutral_inputs(ticket)
 
     base_branch = get_base_branch()
 
     task_instruction = f"""Work inside the current repository.
 
 Read these files:
-{file_ref_list(required_inputs)}{qa_evidence_block(ticket)}
+{file_ref_list(listed_inputs)}{slices_block}{qa_evidence_block(ticket)}
 Git QA context:
 - Compare the current branch against {base_branch}
 - Evaluate the effective ticket delta, including committed changes

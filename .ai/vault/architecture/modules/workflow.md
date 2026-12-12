@@ -89,6 +89,8 @@ from `status.json` history (cap 2, then ask operator).
 
 ## Gotchas / Invariants
 
+- `status: current` (ADR-007, reviewer independence): `dev_complete`/`dev_fix_complete` require `## Verification Evidence` in the implementation report. `dev_qa_stages._neutral_inputs` + `context.section_body` give review/QA prompts a neutral input set and inline only the Verification Evidence and Architecture Impact slices (legacy report without the section is listed whole). Reviewer/qa role files carry an input-independence rule; architect/architect_reviewer/developer carry the Context Pack contract (`## Context Pack` in `.ai/templates/design_note.md`). Prompt-level only, not runner-enforced; Context Pack has no runner check.
+
 - `role_file_map` (which agent instruction file to load) and `skills_role` (which domain skill
   list to load) are two separate keying decisions inside `build_role_prompt` — adding a role to
   one without the other silently resolves to an empty skill list instead of the intended reuse
@@ -119,4 +121,3 @@ from `status.json` history (cap 2, then ask operator).
 ## Planned (epic-002-cost-efficient-workflow)
 
 - `status: planned` (ADR-005) — `ai_runner/driver.py` `stage-start`/`stage-finish`; `/start-ticket` loop rewritten around them; route builder moves out of `ai_wrap.py`.
-- `status: planned` (ADR-007) — `## Verification Evidence` check in `dev_complete`/`dev_fix_complete`; neutral report slice in review/QA prompts.
