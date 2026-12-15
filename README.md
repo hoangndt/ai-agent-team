@@ -158,7 +158,7 @@ Slash commands orchestrate from **one** Claude Code session. Each stage (Archite
 | `/start-ticket <TICKET> [--until <stage>]` | drives the whole pipeline, resumable. `--until`: `architect`, `architect-review`, `dev`, `review`, `qa`, `distill` |
 | `/autopilot-ticket <source> [--domain d] [--domains a,b]` | unattended create + drive + verify + commit + push (or squash-merge when no `origin`) of one ticket; see [Autopilot](#autopilot-unattended-ticket) |
 | `/ticket-status <TICKET>` | read-only state and next step |
-| `/review-pr <PR link \| PR number \| branch> [--comment]` | standalone, stateless review (no run folder): detects a Jira/Shortcut ticket (title, branch, body) and fetches it read-only via MCP when available (else code-only), runs a high-level approach review on every PR (open design questions go to the operator), then one `pr-reviewer` under 150 changed lines, else 2 read-only specialists in parallel (risk, tests/scope), 3 agents max; merged report with one decision, an `AC coverage` section when a ticket was fetched and, when the repo has `.ai/`, an architecture conformance section (recommend-only). `--comment` posts the report to the PR after confirmation |
+| `/review-pr <PR link \| PR number \| branch>` | standalone, stateless review (no run folder): detects a Jira/Shortcut ticket (title, branch, body) and fetches it read-only via MCP when available (else code-only), runs a high-level approach review on every PR (open design questions are listed in the report, never asked), then one `pr-reviewer` under 150 changed lines, else 2 read-only specialists in parallel (risk, tests/scope), 3 agents max; merged report with one decision, an `AC coverage` section when a ticket was fetched and, when the repo has `.ai/`, an architecture conformance section (recommend-only). the command only prints the review and never asks anything; ask in the session (for example "post it") to post it as one human-worded PR comment |
 | `/create-epic <source> [--domains a,b]` | inline text / Shortcut / Jira, then `epic-init` |
 | `/start-epic <EPIC> [--until <stage>]` | analysis, design, review (with fix loop), ADR distill, breakdown; then asks before `epic-generate-tickets` and lists `/start-ticket` commands (starts none) |
 | `/epic-status <EPIC>` | read-only |
@@ -457,7 +457,7 @@ python3 .ai/bin/ai_run.py arch-refresh-prepare | arch-refresh-complete
 
 # Claude slash commands (inside Claude Code)
 /create-ticket <source> [--domain d] [--domains a,b]    /start-ticket <TICKET> [--until stage]    /ticket-status <TICKET>
-/autopilot-ticket <source> [--domain d] [--domains a,b]   /review-pr <PR link|number|branch> [--comment]
+/autopilot-ticket <source> [--domain d] [--domains a,b]   /review-pr <PR link|number|branch>
 /create-epic <source> [--domains a,b]   /start-epic <EPIC> [--until stage]        /epic-status <EPIC>
 
 # runner CLI (advanced)

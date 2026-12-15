@@ -29,26 +29,30 @@ class ReviewPrCommandRules(unittest.TestCase):
     def test_frontmatter(self):
         fm = frontmatter(self.text)
         self.assertIn("description:", fm)
-        self.assertIn("argument-hint: <PR link | PR number | branch> [--comment]", fm)
+        self.assertIn("argument-hint: <PR link | PR number | branch>\n", fm)
+        self.assertNotIn("[--comment]", fm)
+        self.assertNotIn("optionally post", fm)
         m = re.search(r"^allowed-tools:\s*(.+)$", fm, re.M)
         self.assertIsNotNone(m)
         tools = {t.strip() for t in m.group(1).split(",")}
-        for t in ("Agent", "Bash", "Read", "Write", "AskUserQuestion", "ToolSearch"):
+        for t in ("Agent", "Bash", "Read", "Write", "ToolSearch"):
             self.assertIn(t, tools)
+        self.assertNotIn("AskUserQuestion", tools)
 
     def test_usage_and_argument_validation(self):
         self.assertMarkers([
-            "print usage `/review-pr <PR link | PR number | branch> [--comment]` and stop",
-            "Any unknown flag or extra token",
+            "print usage `/review-pr <PR link | PR number | branch>` and stop",
+            "Any other token after the reference",
             "execute nothing",
         ])
+        self.assertNotIn("[--comment]", self.text)
 
     def test_input_forms_and_failures(self):
         self.assertMarkers([
             "pass it unchanged to `gh pr view <ref> --json",
             "git diff <base>...<branch>",
             "`git.base_branch` from `.ai/project_config.json` (default `main`)",
-            "reject `--comment` with an explanation before dispatch",
+            "has no PR to post to",
             "install gh",
             "gh auth login",
             "unsupported host; use a branch name",
@@ -97,21 +101,18 @@ class ReviewPrCommandRules(unittest.TestCase):
             "## 2b. Approach review (every PR, no gate)",
             "exactly one foreground and fresh `pr-reviewer` with `Lens: approach`",
             "no size, path or metadata threshold and no skip",
-            "Only when the report lists real `Open design questions` (not `none`)",
-            "one AskUserQuestion call",
-            "at most 4 questions, 2-4 options each",
-            "never invent a question",
-            "With `none`, make no AskUserQuestion call",
-            "`Operator decisions:`",
-            "quoted verbatim",
+            "unchanged into the printed `Approach assessment:` block",
+            "unresolved, no operator answer; do not assume one",
+            "must not treat any option as accepted",
             "`approach review did not run`",
-            "\"skip approach review\"",
             "Hard cap: 3 agents including the approach agent",
         ])
         for stale in ("400", "15 files", "small PRs skip"):
             self.assertNotIn(stale, self.text)
         self.assertIn("`Approach assessment:`", self.text)
         self.assertIn("including the approach agent", self.text)
+        self.assertNotIn("Operator decisions:", self.text)
+        self.assertNotIn("unanswered", self.text)
 
     def test_merge_and_decision_rules(self):
         self.assertMarkers([
@@ -157,21 +158,75 @@ class ReviewPrCommandRules(unittest.TestCase):
 
     def test_posting_safety(self):
         self.assertMarkers([
-            "Ask with AskUserQuestion",
             'mktemp -u "${TMPDIR:-/tmp}/review-pr.XXXXXX"',
-            "Write the report body to that path with the Write tool. No heredoc, echo or printf",
+            "Write the post body to that path with the Write tool. No heredoc, echo or printf",
             "gh pr review <pr_url> --comment --body-file <that path>",
             "never `--approve` or `--request-changes`",
             "^https://[^/]+/[^/]+/[^/]+/pull/[0-9]+$",
             "never a bare PR number",
             "rm -f <that path>",
             "also when `gh` fails",
-            "Post with: /review-pr <ref> --comment",
+            "show its error verbatim",
+            "do not retry",
         ])
         self.assertIsNone(re.search(r"gh pr review <n>|gh pr review \d+", self.text))
 
-    def test_failure_retry_prompt(self):
-        self.assertMarkers(["retry dispatch", "abort", "Never fabricate a review"])
+    def test_post_only_on_request(self):
+        self.assertMarkers([
+            "## 6. Post (only when the operator asks in this session)",
+            "The command never posts on its own",
+            "that request is the confirmation, so ask nothing more",
+            "has no PR to post to: say so and run no `gh` call",
+            "If the operator never asks, nothing is posted",
+            "To post it as a PR review comment, ask in this session.",
+        ])
+        for stale in ("[--comment]", "reject `--comment`", "Post with: /review-pr <ref> --comment",
+                      "Post nothing unless `--comment`"):
+            self.assertNotIn(stale, self.text)
+
+    def test_no_operator_questions(self):
+        self.assertNotIn("AskUserQuestion", self.text)
+        self.assertMarkers([
+            "Never ask the operator anything during a review: no question, no confirmation request, no clarification request.",
+            "every unknown or open question goes into the printed review under `QUESTIONS`",
+        ])
+
+    def test_failure_not_retried(self):
+        self.assertMarkers([
+            "is not retried and not escalated to the operator",
+            "`lens <name> did not run`",
+            "Never fabricate a review",
+            "never retry a lens or the approach agent",
+        ])
+        for stale in ("operator-approved retry", "not retried successfully", "a retry replaces",
+                      "retry dispatch", "skip approach review", "abort"):
+            self.assertNotIn(stale, self.text)
+
+    def test_human_like_post_body(self):
+        self.assertMarkers([
+            "Reword the printed report as a colleague's PR review comment; rephrase only",
+            "First person, plain sentences, short paragraphs",
+            "`Lens:`, `Decision:`, `Summary:`, `Findings:`, `Not reviewed:`, `QUESTIONS:`, `Approach assessment:`",
+            "no `[high]`, `[medium]` or `[low]` tags",
+            "no agent, sub-agent, lens, orchestrator, model or tool vocabulary",
+            "no \"as an AI\", no emoji",
+            "no assistant filler",
+            "no sign-off line",
+            "Keep every finding and question of the printed report; add no finding, drop none, change no severity",
+            "Keep `path:line` references in backticks",
+            "the gh event stays COMMENT",
+        ])
+
+    def test_no_issue_link_pattern_in_post(self):
+        self.assertMarkers([
+            "Never write `#` immediately followed by a digit",
+            "never `GH-<n>`",
+            "`PR 12`, `the first point`",
+            "Full URLs are allowed",
+            "grep -nE '#[0-9]|GH-[0-9]' <that path>",
+            "never post a body that still matches",
+            "rewrite the body with the Write tool at the same path",
+        ])
 
     def test_no_workflow_artifact_labels(self):
         for text in (self.text, AGENT.read_text()):
@@ -236,7 +291,7 @@ class PrReviewerAgentRules(unittest.TestCase):
             "optional `Approach:` block",
             "`Lens: general|risk|approach|correctness|security|tests-scope`",
             "## AC coverage",
-            "`- #<n> [met|not met|unverifiable]",
+            "`- criterion <n> [met|not met|unverifiable]",
             "`met` requires a `file:line` in the diff",
             "`not met` is also a normal Finding",
             "`unverifiable`",
@@ -256,6 +311,18 @@ class PrReviewerAgentRules(unittest.TestCase):
         fm = frontmatter(self.text)
         for lens in ("general", "risk", "approach", "correctness", "security", "tests-scope"):
             self.assertIn(lens, fm)
+
+    def test_no_assumption_and_no_operator_answers(self):
+        self.assertMarkers([
+            "Never assume.",
+            "state it in `QUESTIONS` (or `Not reviewed`) instead of guessing",
+            "QUESTIONS: <items for the author, or none>",
+            "unresolved: do not assume any option is accepted",
+        ])
+        self.assertNotIn("author or operator", self.text)
+        self.assertNotIn("accepted direction", self.text)
+        self.assertNotIn("operator answers", self.text.lower())
+        self.assertNotIn("#<n>", self.text)
 
     def test_architecture_conformance(self):
         self.assertMarkers([
